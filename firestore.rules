@@ -56,11 +56,13 @@ service cloud.firestore {
     // Job applications.
     // create        : anyone (public application form, no login)
     // read          : registered staff only (admin + interviewer)
-    // update/delete : admin only (interviewers cannot edit or delete)
+    // update        : admin only (interviewers cannot edit)
+    // delete        : nobody — applications are archived (archived: true), never deleted
     match /applications/{applicationId} {
       allow create: if isValidApplication(request.resource.data);
       allow read: if isStaff();
-      allow update, delete: if isAdmin();
+      allow update: if isAdmin();
+      allow delete: if false;
     }
 
     // Departments (public position catalogue).

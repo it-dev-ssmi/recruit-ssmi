@@ -6,7 +6,7 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.13.0/firebase-app.js";
 import {
   getFirestore, collection, doc, setDoc, addDoc, updateDoc, deleteDoc,
-  getDocs, getDoc, query, orderBy, deleteField, writeBatch
+  getDocs, getDoc, query, orderBy, deleteField, writeBatch, serverTimestamp
 } from "https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore.js";
 import {
   getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged,
@@ -897,11 +897,22 @@ const STATUS_OPTIONS = [
 ];
 let applications = [];
 const NO_BRANCH = "__none__";   // ໃບສະໝັກເກົ່າທີ່ບໍ່ໄດ້ບັນທຶກສາຂາໄວ້
-const appFilters = { branch: "", dept: "", status: "", q: "", sort: "newest" };
+const appFilters = { branch: "", dept: "", status: "", cond: "", q: "", sort: "newest", view: "active" };
+
+/* ໃບສະໝັກທີ່ "ຍົກເລີກ" ແລ້ວ — ບໍ່ລຶບຈິງ ແຕ່ໝາຍ archived ໄວ້ ເພື່ອເປີດເບິ່ງຍ້ອນຫຼັງ / ກູ້ຄືນໄດ້ */
+const isArchived = a => a.archived === true;
+const activeApps = () => applications.filter(a => !isArchived(a));
+const viewApps = () => applications.filter(a => isArchived(a) === (appFilters.view === "archived"));
 
 /* ຊື່ສາຂາ / ພະແນກ ຂອງໃບສະໝັກ (ຮອງຮັບຂໍ້ມູນເກົ່າທີ່ບໍ່ມີຟິວ branch) */
 function appBranchKey(a){ return (a.branch || "").trim() || NO_BRANCH; }
 function appBranchLabel(a){ return (a.branch || "").trim() || "ບໍ່ໄດ້ລະບຸສາຂາ"; }
+
+/* ເງື່ອນໄຂອົງກອນ — HR ໂທຢືນຢັນກັບຜູ້ສະໝັກ ແລ້ວໝາຍໄວ້ (ແຍກຕ່າງຫາກຈາກ status)
+   applications/{id}.conditionsAccepted = true (ຮັບໄດ້) / false (ຮັບບໍ່ໄດ້) / ບໍ່ມີ (ຍັງບໍ່ໄດ້ໂທ) */
+const condKey = a => a.conditionsAccepted === true ? "yes" : a.conditionsAccepted === false ? "no" : "pending";
+const COND_LABEL = { yes: "✓ ຮັບເງື່ອນໄຂໄດ້", no: "✗ ຮັບເງື່ອນໄຂບໍ່ໄດ້", pending: "ຍັງບໍ່ໄດ້ໂທຢືນຢັນ" };
+const condBadgeHtml = a => `<span class="cond-badge cond-badge--${condKey(a)}">${COND_LABEL[condKey(a)]}</span>`;
 
 /* ລຳດັບສຳພາດ (interviewOrder) — ຕົວເລກນ້ອຍ = ສຳພາດກ່ອນ, ບໍ່ມີ = ຍັງບໍ່ໄດ້ຈັດຄິວ */
 const queueNo = a => (Number.isFinite(a.interviewOrder) && a.interviewOrder > 0) ? a.interviewOrder : null;
@@ -916,10 +927,11 @@ function byQueue(x, y){
 
 function filteredApplications(){
   const q = appFilters.q.trim().toLowerCase();
-  const list = applications.filter(a => {
+  const list = viewApps().filter(a => {
     if(appFilters.branch && appBranchKey(a) !== appFilters.branch) return false;
     if(appFilters.dept && (a.department || "") !== appFilters.dept) return false;
     if(appFilters.status && (a.status || "new") !== appFilters.status) return false;
+    if(appFilters.cond && condKey(a) !== appFilters.cond) return false;
     if(q){
       const hay = [a.name, a.email, a.phone, a.position, a.department, a.branch]
         .filter(Boolean).join(" ").toLowerCase();
@@ -934,7 +946,8 @@ function filteredApplications(){
 function renderAppFilterOptions(){
   const branchCounts = new Map();
   const deptCounts = new Map();
-  applications.forEach(a => {
+  const base = viewApps();
+  base.forEach(a => {
     const bk = appBranchKey(a);
     branchCounts.set(bk, (branchCounts.get(bk) || 0) + 1);
     const d = a.department || "";
@@ -946,7 +959,7 @@ function renderAppFilterOptions(){
   });
 
   const branchSel = $("filter-branch");
-  branchSel.innerHTML = `<option value="">ທຸກສາຂາ (${applications.length})</option>` +
+  branchSel.innerHTML = `<option value="">ທຸກສາຂາ (${base.length})</option>` +
     [...branchCounts.entries()]
       .sort((a, b) => b[1] - a[1])
       .map(([key, n]) => {
@@ -964,10 +977,24 @@ function renderAppFilterOptions(){
   const statusSel = $("filter-status");
   statusSel.innerHTML = `<option value="">ທຸກສະຖານະ</option>` +
     STATUS_OPTIONS.map(o => {
-      const n = applications.filter(a => (a.status || "new") === o.value).length;
+      const n = base.filter(a => (a.status || "new") === o.value).length;
       return `<option value="${o.value}">${o.label} (${n})</option>`;
     }).join("");
   statusSel.value = appFilters.status;
+
+  const condSel = $("filter-cond");
+  condSel.innerHTML = `<option value="">ທັງໝົດ</option>` +
+    ["pending", "yes", "no"].map(k => {
+      const n = base.filter(a => condKey(a) === k).length;
+      return `<option value="${k}">${COND_LABEL[k]} (${n})</option>`;
+    }).join("");
+  condSel.value = appFilters.cond;
+
+  /* ປຸ່ມສະຫຼັບ ປັດຈຸບັນ / ຍົກເລີກແລ້ວ */
+  const nActive = activeApps().length;
+  $("view-active-count").textContent = nActive;
+  $("view-archived-count").textContent = applications.length - nActive;
+  $("app-count").textContent = nActive ? `(${nActive})` : "";
 }
 
 
@@ -977,7 +1004,6 @@ async function loadApplications(){
   try {
     const snap = await getDocs(query(collection(db, APPLICATIONS_COLLECTION), orderBy("submittedAt", "desc")));
     applications = snap.docs.map(d => ({ docId: d.id, ...d.data() }));
-    $("app-count").textContent = applications.length ? `(${applications.length})` : "";
     renderAppFilterOptions();
     renderApplications();
     renderQueueBoard();
@@ -1046,14 +1072,18 @@ function renderAttachmentLinks(a){
 function renderApplications(){
   const listEl = $("apps-list");
   const list = filteredApplications();
-  const hasFilter = appFilters.branch || appFilters.dept || appFilters.status || appFilters.q.trim();
+  const hasFilter = appFilters.branch || appFilters.dept || appFilters.status || appFilters.cond || appFilters.q.trim();
 
-  $("apps-filter-summary").textContent = applications.length
-    ? `ສະແດງ ${list.length} ຈາກທັງໝົດ ${applications.length} ໃບສະໝັກ`
+  const base = viewApps();
+  const archivedView = appFilters.view === "archived";
+  $("apps-filter-summary").textContent = base.length
+    ? `ສະແດງ ${list.length} ຈາກທັງໝົດ ${base.length} ໃບສະໝັກ${archivedView ? "ທີ່ຍົກເລີກແລ້ວ" : ""}`
     : "";
 
-  if(!applications.length){
-    listEl.innerHTML = `<div class="admin-empty"><p>ຍັງບໍ່ມີໃບສະໝັກເຂົ້າມາ</p></div>`;
+  if(!base.length){
+    listEl.innerHTML = archivedView
+      ? `<div class="admin-empty"><p>ຍັງບໍ່ມີໃບສະໝັກທີ່ຖືກຍົກເລີກ</p></div>`
+      : `<div class="admin-empty"><p>ຍັງບໍ່ມີໃບສະໝັກເຂົ້າມາ</p></div>`;
     return;
   }
   if(!list.length){
@@ -1062,7 +1092,10 @@ function renderApplications(){
     return;
   }
   listEl.innerHTML = list.map(a => `
-    <div class="app-card" data-docid="${escapeHtml(a.docId)}">
+    <div class="app-card ${isArchived(a) ? "is-archived" : ""}" data-docid="${escapeHtml(a.docId)}">
+      ${isArchived(a) ? `<div class="archived-note">🗄️ ຍົກເລີກໃບສະໝັກແລ້ວ · ${formatDate(a.archivedAt)}${
+          a.archivedBy ? ` · ໂດຍ ${escapeHtml(a.archivedBy)}` : ""}${
+          a.archiveReason ? `<br>ເຫດຜົນ: ${escapeHtml(a.archiveReason)}` : ""}</div>` : ""}
       <div class="app-card-row">
       ${renderApplicantPhoto(a)}
       <div class="app-card-main">
@@ -1070,6 +1103,7 @@ function renderApplications(){
           ${queueNo(a) !== null ? `<span class="queue-badge">ຄິວທີ ${queueNo(a)}</span>` : ""}
           <h3>${escapeHtml(a.name)}</h3>
           <span class="app-status app-status--${escapeHtml(a.status || "new")}">${escapeHtml(STATUS_OPTIONS.find(s => s.value === a.status)?.label || a.status || "ໃໝ່")}</span>
+          ${condBadgeHtml(a)}
         </div>
         <p class="app-position">${escapeHtml(a.position)} — ${escapeHtml(a.department)}
           ${a.advanceProfile ? '<span class="app-status" style="background:var(--brass-soft);color:var(--gold-text);margin-left:8px">ຝາກປະຫວັດລ່ວງໜ້າ</span>' : ""}</p>
@@ -1079,6 +1113,8 @@ function renderApplications(){
           <span>📞 ${escapeHtml(a.phone)}</span>
           <span>🕐 ${formatDate(a.submittedAt)}</span>
           ${a.experience ? `<span>ປະສົບການ: ${escapeHtml(a.experience)}</span>` : ""}
+          ${condKey(a) !== "pending" && a.conditionsCheckedBy
+            ? `<span>☎️ HR ຢືນຢັນໂດຍ ${escapeHtml(a.conditionsCheckedBy)} · ${formatDate(a.conditionsCheckedAt)}</span>` : ""}
         </div>
         ${renderAnswers(a)}
         ${a.coverMessage ? `<details class="app-message"><summary>ຂໍ້ຄວາມຈາກຜູ້ສະໝັກ</summary><p>${escapeHtml(a.coverMessage)}</p></details>` : ""}
@@ -1088,10 +1124,23 @@ function renderApplications(){
       </div>
       </div>
       <div class="app-card-actions">
+        ${isArchived(a) ? `
+        <button class="btn btn--primary btn--sm" data-action="restore-app">↩ ກູ້ຄືນໃບສະໝັກ</button>
+        ` : `
+        <div class="cond-control" role="group" aria-label="ເງື່ອນໄຂອົງກອນ (HR ໂທຢືນຢັນ)">
+          <span class="cond-control-label">ເງື່ອນໄຂອົງກອນ (HR ໂທຢືນຢັນ)</span>
+          <div class="cond-control-btns">
+            <button type="button" class="cond-btn cond-btn--yes ${condKey(a) === "yes" ? "is-on" : ""}" data-cond="yes"
+                    title="${condKey(a) === "yes" ? "ກົດອີກຄັ້ງເພື່ອລ້າງ" : "ຜູ້ສະໝັກຮັບເງື່ອນໄຂໄດ້"}">✓ ຮັບໄດ້</button>
+            <button type="button" class="cond-btn cond-btn--no ${condKey(a) === "no" ? "is-on" : ""}" data-cond="no"
+                    title="${condKey(a) === "no" ? "ກົດອີກຄັ້ງເພື່ອລ້າງ" : "ຜູ້ສະໝັກຮັບເງື່ອນໄຂບໍ່ໄດ້"}">✗ ຮັບບໍ່ໄດ້</button>
+          </div>
+        </div>
         <select class="app-status-select">
           ${STATUS_OPTIONS.map(s => `<option value="${s.value}" ${s.value === (a.status || "new") ? "selected" : ""}>${s.label}</option>`).join("")}
         </select>
-        <button class="btn btn--danger btn--sm" data-action="delete-app">ລຶບໃບສະໝັກ</button>
+        <button class="btn btn--danger btn--sm" data-action="archive-app">ຍົກເລີກໃບສະໝັກ</button>
+        `}
       </div>
     </div>
   `).join("");
@@ -1103,7 +1152,37 @@ function renderApplications(){
 
   listEl.querySelectorAll(".app-card").forEach(card => {
     const docId = card.dataset.docid;
-    card.querySelector(".app-status-select").addEventListener("change", async e => {
+    card.querySelectorAll("[data-cond]").forEach(btn => btn.addEventListener("click", async () => {
+      const a = applications.find(x => x.docId === docId);
+      if(!a) return;
+      /* ກົດປຸ່ມທີ່ເລືອກຢູ່ແລ້ວ = ລ້າງ (ກັບໄປ "ຍັງບໍ່ໄດ້ໂທ") */
+      const want = condKey(a) === btn.dataset.cond ? "pending" : btn.dataset.cond;
+      const update = want === "pending"
+        ? { conditionsAccepted: deleteField(), conditionsCheckedBy: deleteField(), conditionsCheckedAt: deleteField() }
+        : { conditionsAccepted: want === "yes",
+            conditionsCheckedBy: auth.currentUser?.email || "",
+            conditionsCheckedAt: serverTimestamp() };
+      card.querySelectorAll("[data-cond]").forEach(b => { b.disabled = true; });
+      try {
+        await updateDoc(doc(db, APPLICATIONS_COLLECTION, docId), update);
+        if(want === "pending"){
+          delete a.conditionsAccepted; delete a.conditionsCheckedBy; delete a.conditionsCheckedAt;
+        } else {
+          a.conditionsAccepted = want === "yes";
+          a.conditionsCheckedBy = update.conditionsCheckedBy;
+          a.conditionsCheckedAt = { toDate: () => new Date() };   // ສະແດງທັນທີ ກ່ອນໂຫຼດໃໝ່
+        }
+        setStatus($("apps-status"), `${a.name || ""}: ${COND_LABEL[want]}`, "ok");
+        renderAppFilterOptions();
+        renderApplications();
+        renderQueueBoard();
+      } catch (err){
+        console.error(err);
+        setStatus($("apps-status"), "ບັນທຶກເງື່ອນໄຂບໍ່ສຳເລັດ: " + err.message, "err");
+        card.querySelectorAll("[data-cond]").forEach(b => { b.disabled = false; });
+      }
+    }));
+    card.querySelector(".app-status-select")?.addEventListener("change", async e => {
       try {
         await updateDoc(doc(db, APPLICATIONS_COLLECTION, docId), { status: e.target.value });
         setStatus($("apps-status"), "ອັບເດດສະຖານະຮຽບຮ້ອຍ", "ok");
@@ -1116,27 +1195,101 @@ function renderApplications(){
         setStatus($("apps-status"), "ອັບເດດບໍ່ສຳເລັດ: " + err.message, "err");
       }
     });
-    card.querySelector('[data-action="delete-app"]').addEventListener("click", async () => {
-      const a = applications.find(x => x.docId === docId);
-      if(!confirm(`ຢືນຢັນລຶບໃບສະໝັກຂອງ "${a?.name}" ?\nໄຟລ໌ເຣຊູເມທີ່ແນບມາ (ຖ້າມີ) ຈະຖືກລຶບໄປນຳ ແລະ ກູ້ຄືນບໍ່ໄດ້`)) return;
-      try {
-        const paths = [
-          ...(a?.attachments || []).map(att => att.path),
-          a?.resumePath
-        ].filter(Boolean);
-        for(const p of paths){
-          try { await deleteObject(ref(storage, p)); }
-          catch (e){ console.warn("ลบไฟล์แนบไม่ได้ (อาจถูกลบไปแล้ว):", p, e); }
-        }
-        await deleteDoc(doc(db, APPLICATIONS_COLLECTION, docId));
-        setStatus($("apps-status"), "ລຶບໃບສະໝັກຮຽບຮ້ອຍ", "ok");
-        await loadApplications();
-      } catch (err){
-        console.error(err);
-        setStatus($("apps-status"), "ລຶບບໍ່ສຳເລັດ: " + err.message, "err");
-      }
-    });
+    card.querySelector('[data-action="archive-app"]')?.addEventListener("click", () => archiveApplication(docId));
+    card.querySelector('[data-action="restore-app"]')?.addEventListener("click", () => restoreApplication(docId));
   });
+}
+
+/* ==========================================================================
+   ຍົກເລີກໃບສະໝັກ (ບໍ່ລຶບຈິງ) — ຍ້າຍໄປໝວດ "ຍົກເລີກແລ້ວ" ເປີດເບິ່ງຍ້ອນຫຼັງ / ກູ້ຄືນໄດ້
+   ຂໍ້ມູນ, ໄຟລ໌ແນບ ແລະ ຄະແນນສຳພາດ ຍັງຢູ່ຄົບ — ໜ້າຜູ້ສຳພາດຈະບໍ່ສະແດງໃບນີ້
+   ========================================================================== */
+async function archiveApplication(docId){
+  const a = applications.find(x => x.docId === docId);
+  if(!a) return;
+  /* ປ໊ອບອັບຂອງລະບົບ (SweetAlert2) — ບັງຄັບໃສ່ເຫດຜົນ */
+  const res = await Swal.fire({
+    icon: "warning",
+    title: "ຍົກເລີກໃບສະໝັກ?",
+    html: `<div style="text-align:left;line-height:1.7">
+        <b>${escapeHtml(a.name || "")}</b><br>
+        <span style="color:#64748b">${escapeHtml(a.position || "-")} · ${escapeHtml(appBranchLabel(a))}</span>
+        <p style="margin:12px 0 0;font-size:.92em;color:#475569">
+          ໃບສະໝັກຈະຖືກຍ້າຍໄປໝວດ <b>"ຍົກເລີກແລ້ວ"</b> — ບໍ່ໄດ້ລຶບ ກູ້ຄືນໄດ້ພາຍຫຼັງ
+          ${queueNo(a) !== null ? `<br>ແລະ ຈະຖືກເອົາອອກຈາກ <b>ຄິວສຳພາດ (ຄິວທີ ${queueNo(a)})</b>` : ""}
+        </p></div>`,
+    input: "textarea",
+    inputLabel: "ເຫດຜົນທີ່ຍົກເລີກ *",
+    inputPlaceholder: "ເຊັ່ນ ຜູ້ສະໝັກຖອນຕົວ, ຮັບເງື່ອນໄຂບໍ່ໄດ້, ສະໝັກຊ້ຳ...",
+    inputAttributes: { maxlength: "300" },
+    inputValidator: v => (!v || !v.trim()) ? "ກະລຸນາໃສ່ເຫດຜົນກ່ອນ" : undefined,
+    showCancelButton: true,
+    confirmButtonText: "ຍົກເລີກໃບສະໝັກ",
+    cancelButtonText: "ປິດ",
+    confirmButtonColor: "#dc2626",
+    cancelButtonColor: "#94a3b8",
+    reverseButtons: true,
+    focusCancel: false
+  });
+  if(!res.isConfirmed) return;
+  const reason = res.value;
+  try {
+    await updateDoc(doc(db, APPLICATIONS_COLLECTION, docId), {
+      archived: true,
+      archivedAt: serverTimestamp(),
+      archivedBy: auth.currentUser?.email || "",
+      archiveReason: reason.trim(),
+      interviewOrder: deleteField()
+    });
+    const wasQueued = queueNo(a) !== null;
+    Object.assign(a, { archived: true, archivedAt: { toDate: () => new Date() },
+      archivedBy: auth.currentUser?.email || "", archiveReason: reason.trim() });
+    delete a.interviewOrder;
+    setStatus($("apps-status"), `ຍົກເລີກໃບສະໝັກຂອງ ${a.name || ""} ແລ້ວ — ເບິ່ງໄດ້ໃນໝວດ "ຍົກເລີກແລ້ວ"`, "ok");
+    Swal.fire({ icon: "success", title: "ຍົກເລີກໃບສະໝັກແລ້ວ", text: "ເບິ່ງໄດ້ໃນໝວດ \"ຍົກເລີກແລ້ວ\"",
+      toast: true, position: "top-end", showConfirmButton: false, timer: 2500 });
+    /* ຈັດເລກຄິວໃໝ່ໃຫ້ຕໍ່ເນື່ອງ (ບໍ່ໃຫ້ມີຊ່ອງວ່າງ) */
+    if(wasQueued){
+      await saveQueue(activeApps().filter(x => queueNo(x) !== null).sort(byQueue).map(x => x.docId));
+    }
+    renderAppFilterOptions();
+    renderApplications();
+    renderQueueBoard();
+  } catch (err){
+    console.error(err);
+    setStatus($("apps-status"), "ຍົກເລີກບໍ່ສຳເລັດ: " + err.message, "err");
+  }
+}
+
+async function restoreApplication(docId){
+  const a = applications.find(x => x.docId === docId);
+  if(!a) return;
+  const res = await Swal.fire({
+    icon: "question",
+    title: "ກູ້ຄືນໃບສະໝັກ?",
+    html: `<b>${escapeHtml(a.name || "")}</b> ຈະກັບໄປເປັນໃບສະໝັກປັດຈຸບັນ`,
+    showCancelButton: true,
+    confirmButtonText: "↩ ກູ້ຄືນ",
+    cancelButtonText: "ປິດ",
+    confirmButtonColor: "#4f46e5",
+    cancelButtonColor: "#94a3b8",
+    reverseButtons: true
+  });
+  if(!res.isConfirmed) return;
+  try {
+    await updateDoc(doc(db, APPLICATIONS_COLLECTION, docId), {
+      archived: deleteField(), archivedAt: deleteField(),
+      archivedBy: deleteField(), archiveReason: deleteField()
+    });
+    delete a.archived; delete a.archivedAt; delete a.archivedBy; delete a.archiveReason;
+    setStatus($("apps-status"), `ກູ້ຄືນໃບສະໝັກຂອງ ${a.name || ""} ແລ້ວ`, "ok");
+    renderAppFilterOptions();
+    renderApplications();
+    renderQueueBoard();
+  } catch (err){
+    console.error(err);
+    setStatus($("apps-status"), "ກູ້ຄືນບໍ່ສຳເລັດ: " + err.message, "err");
+  }
 }
 
 $("reload-apps-btn").addEventListener("click", loadApplications);
@@ -1145,6 +1298,15 @@ $("reload-apps-btn").addEventListener("click", loadApplications);
 $("filter-branch").addEventListener("change", e => { appFilters.branch = e.target.value; renderApplications(); });
 $("filter-dept").addEventListener("change",   e => { appFilters.dept   = e.target.value; renderApplications(); });
 $("filter-status").addEventListener("change", e => { appFilters.status = e.target.value; renderApplications(); });
+$("filter-cond").addEventListener("change",   e => { appFilters.cond   = e.target.value; renderApplications(); });
+
+/* ສະຫຼັບ ໃບສະໝັກປັດຈຸບັນ / ຍົກເລີກແລ້ວ */
+document.querySelectorAll("[data-app-view]").forEach(btn => btn.addEventListener("click", () => {
+  appFilters.view = btn.dataset.appView;
+  document.querySelectorAll("[data-app-view]").forEach(b => b.classList.toggle("is-active", b === btn));
+  renderAppFilterOptions();
+  renderApplications();
+}));
 $("filter-search").addEventListener("input",  e => { appFilters.q      = e.target.value; renderApplications(); });
 $("sort-apps").addEventListener("change",     e => { appFilters.sort   = e.target.value; renderApplications(); });
 /* ==========================================================================
@@ -1172,6 +1334,7 @@ function queueItemHtml(a, no, isCurrent = false){
         <span>${escapeHtml(a.position || "-")} · ${escapeHtml(appBranchLabel(a))}</span>
         <div class="queue-meta">
           <span class="app-status app-status--${escapeHtml(a.status || "new")}">${escapeHtml(statusLabel)}</span>
+          ${condBadgeHtml(a)}
           ${inQueue ? `<button type="button" class="queue-done-btn ${done ? "is-on" : ""}" data-queue-act="done"
                   title="${done ? "ກົດເພື່ອຍົກເລີກ (ກັບໄປສະຖານະເດີມ)" : "ໝາຍວ່າສຳພາດຄົນນີ້ແລ້ວ"}">${done ? "✓ ສຳພາດແລ້ວ" : "ສຳພາດແລ້ວ"}</button>` : ""}
         </div>
@@ -1185,9 +1348,9 @@ function queueItemHtml(a, no, isCurrent = false){
 function renderQueueBoard(){
   const listEl = $("queue-list");
   const poolEl = $("queue-pool");
-  const queued = applications.filter(a => queueNo(a) !== null).sort(byQueue);
+  const queued = activeApps().filter(a => queueNo(a) !== null).sort(byQueue);
   const q = queueFilters.q.trim().toLowerCase();
-  const poolAll = applications.filter(a => queueNo(a) === null);
+  const poolAll = activeApps().filter(a => queueNo(a) === null);
   const pool = poolAll.filter(a => {
     if(queueFilters.branch && appBranchKey(a) !== queueFilters.branch) return false;
     if(queueFilters.status && (a.status || "new") !== queueFilters.status) return false;
@@ -1248,7 +1411,7 @@ const currentQueueIds = () =>
    ຂຽນສະເພາະເອກະສານທີ່ປ່ຽນແທ້ ດ້ວຍ writeBatch (ສຳເລັດທັງໝົດ ຫຼື ບໍ່ປ່ຽນເລີຍ) */
 async function saveQueue(ids){
   const want = new Map(ids.map((id, i) => [id, i + 1]));
-  const changes = applications
+  const changes = activeApps()
     .map(a => ({ a, next: want.get(a.docId) ?? null }))
     .filter(({ a, next }) => queueNo(a) !== next);
   if(!changes.length){ renderQueueBoard(); return; }
@@ -1327,7 +1490,7 @@ $("queue-filter-status").addEventListener("change", e => { queueFilters.status =
 $("queue-filter-q").addEventListener("input",       e => { queueFilters.q      = e.target.value; renderQueueBoard(); });
 
 $("clear-filters-btn").addEventListener("click", () => {
-  appFilters.branch = appFilters.dept = appFilters.status = appFilters.q = "";
+  appFilters.branch = appFilters.dept = appFilters.status = appFilters.cond = appFilters.q = "";
   $("filter-search").value = "";
   renderAppFilterOptions();
   renderApplications();

@@ -384,6 +384,12 @@
 
           <div id="tab-applications" class="tab-panel" hidden>
             <div class="panel-toolbar">
+              <div class="view-switch" role="tablist" aria-label="ປະເພດໃບສະໝັກ">
+                <button type="button" class="view-switch-btn is-active" data-app-view="active">
+                  ໃບສະໝັກປັດຈຸບັນ <span class="view-switch-count" id="view-active-count">0</span></button>
+                <button type="button" class="view-switch-btn" data-app-view="archived">
+                  🗄️ ຍົກເລີກແລ້ວ <span class="view-switch-count" id="view-archived-count">0</span></button>
+              </div>
               <button class="btn btn--ghost" id="reload-apps-btn">ໂຫຼດຂໍ້ມູນໃໝ່</button>
               <span class="form-status" id="apps-status" role="status"></span>
             </div>
@@ -401,6 +407,10 @@
               <label class="field">
                 <span>ສະຖານະ</span>
                 <select id="filter-status"><option value="">ທຸກສະຖານະ</option></select>
+              </label>
+              <label class="field">
+                <span>ເງື່ອນໄຂອົງກອນ</span>
+                <select id="filter-cond"><option value="">ທັງໝົດ</option></select>
               </label>
               <label class="field">
                 <span>ຄົ້ນຫາ (ຊື່ / ອີເມວ / ເບີໂທ / ຕຳແໜ່ງ)</span>
@@ -552,6 +562,7 @@
   </footer>
 
   <script src="https://cdnjs.cloudflare.com/ajax/libs/Sortable/1.15.2/Sortable.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/sweetalert2/11.10.5/sweetalert2.all.min.js"></script>
   <script type="module" src="admin.js"></script>
 </body>
 </html>

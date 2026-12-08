@@ -237,7 +237,8 @@ function loadApplications(){
     appsUnsub = onSnapshot(
       query(collection(db, APPLICATIONS_COLLECTION), orderBy("submittedAt", "desc")),
       async snap => {
-        applications = snap.docs.map(d => ({ docId: d.id, ...d.data() }));
+        /* ໃບສະໝັກທີ່ admin ຍົກເລີກແລ້ວ (archived) ບໍ່ສະແດງໃນໜ້ານີ້ */
+        applications = snap.docs.map(d => ({ docId: d.id, ...d.data() })).filter(a => a.archived !== true);
         const initial = first;
         if(first){ first = false; await loadEvaluations(); }
         renderFilterOptions();
@@ -293,6 +294,11 @@ function applyQueueState(card, a, currentId){
 }
 
 /* ປ້າຍເທິງລາຍການ: "ຕອນນີ້ຮອດຄິວ ... · ຖັດໄປ ..." */
+/* ເງື່ອນໄຂອົງກອນ — HR ໂທຢືນຢັນແລ້ວໝາຍໄວ້ໃນໜ້າ admin (conditionsAccepted) */
+const condKey = a => a.conditionsAccepted === true ? "yes" : a.conditionsAccepted === false ? "no" : "pending";
+const COND_LABEL = { yes: "✓ ຮັບເງື່ອນໄຂໄດ້", no: "✗ ຮັບເງື່ອນໄຂບໍ່ໄດ້", pending: "ຍັງບໍ່ໄດ້ໂທຢືນຢັນເງື່ອນໄຂ" };
+const condBadgeHtml = a => `<span class="cond-badge cond-badge--${condKey(a)}">${COND_LABEL[condKey(a)]}</span>`;
+
 function renderQueueNow(){
   const box = $("queue-now");
   if(!box) return;
@@ -309,6 +315,7 @@ function renderQueueNow(){
       <span class="queue-now-label">ຕອນນີ້ຮອດຄິວທີ ${queueNo(current)}</span>
       <b class="queue-now-name">${escapeHtml(current.name || "-")}</b>
       <span class="queue-now-sub">${escapeHtml(current.position || "-")} · ${escapeHtml(appBranchLabel(current))}</span>
+      <span class="queue-now-cond">${condBadgeHtml(current)}</span>
     </div>
     <div class="queue-now-side">
       ${next ? `<span>ຖັດໄປ: <b>${escapeHtml(next.name || "-")}</b> (ຄິວທີ ${queueNo(next)})</span>` : "<span>ຄົນສຸດທ້າຍຂອງຄິວ</span>"}
@@ -479,6 +486,7 @@ function appCardHtml(a){
           <h3>${escapeHtml(a.name)}</h3>
           <span class="app-status app-status--${escapeHtml(a.status || "new")}">${
             escapeHtml(STATUS_OPTIONS.find(s => s.value === a.status)?.label || a.status || "ໃໝ່")}</span>
+          <span class="cond-slot">${condBadgeHtml(a)}</span>
         </div>
         <p class="app-position">${escapeHtml(a.position)} — ${escapeHtml(a.department)}
           ${a.advanceProfile ? '<span class="app-status" style="background:var(--brass-soft);color:var(--gold-text);margin-left:8px">ຝາກປະຫວັດລ່ວງໜ້າ</span>' : ""}</p>
@@ -521,6 +529,8 @@ function refreshAppCard(card, a){
     st.className = "app-status app-status--" + (a.status || "new");
     st.textContent = STATUS_OPTIONS.find(s => s.value === a.status)?.label || a.status || "ໃໝ່";
   }
+  const cond = card.querySelector(".cond-slot");
+  if(cond) cond.innerHTML = condBadgeHtml(a);
 }
 
 /* ==========================================================================
