@@ -156,9 +156,9 @@
 
         <aside class="admin-sidebar">
           <nav class="admin-tabs" role="tablist">
-            <button class="tab-btn is-active" data-tab="departments">ຈັດການພະແນກ</button>
+            <button class="tab-btn" data-tab="departments">ຈັດການພະແນກ</button>
             <button class="tab-btn" data-tab="branches">ຈັດການສາຂາ</button>
-            <button class="tab-btn" data-tab="applications">ໃບສະໝັກວຽກ <span class="tab-count" id="app-count"></span></button>
+            <button class="tab-btn is-active" data-tab="applications">ໃບສະໝັກວຽກ <span class="tab-count" id="app-count"></span></button>
             <button class="tab-btn" data-tab="queue">ລຳດັບສຳພາດ <span class="tab-count" id="queue-count"></span></button>
             <button class="tab-btn" data-tab="settings">ຕັ້ງຄ່າ</button>
             <button class="tab-btn" data-tab="logs">ບັນທຶກລະບົບ (Log)</button>
@@ -174,7 +174,7 @@
           </div>
 
           <!-- ---------- TAB: DEPARTMENTS ---------- -->
-          <div id="tab-departments" class="tab-panel">
+          <div id="tab-departments" class="tab-panel" hidden>
             <div class="panel-toolbar">
               <button class="btn btn--primary" id="add-dept-btn">+ ເພີ່ມພະແນກການໃໝ່</button>
 
@@ -423,7 +423,7 @@
             </div>
           </div>
 
-          <div id="tab-applications" class="tab-panel" hidden>
+          <div id="tab-applications" class="tab-panel">
             <div class="panel-toolbar">
               <div class="view-switch" role="tablist" aria-label="ປະເພດໃບສະໝັກ">
                 <button type="button" class="view-switch-btn is-active" data-app-view="active">
