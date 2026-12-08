@@ -2017,14 +2017,14 @@ async function exportQueuePdf(){
 
   const now = new Date();
   const total = pick.reduce((n, d) => n + dayQueue(d).am.length + dayQueue(d).pm.length, 0);
-  /* ເບີໂທແບບປິດບາງສ່ວນ: 020 xxxx-1234 (ສະແດງສະເພາະ 4 ຕົວທ້າຍ) */
-  const maskPhone = p => {
+  /* ເບີໂທເຕັມ (ເອກະສານໃຊ້ພາຍໃນ) ຈັດຮູບແບບໃຫ້ອ່ານງ່າຍ: 020 9174 8911 */
+  const formatPhone = p => {
     let d = String(p || "").replace(/\D/g, "");
     if(!d) return "-";
     if(d.startsWith("856")) d = "0" + d.slice(3);
     else if(/^[23]0\d{8}$/.test(d)) d = "0" + d;   // ເບີມືຖືລາວທີ່ພິມບໍ່ມີ 0 ນຳໜ້າ (20xxxxxxxx)
-    const last4 = d.slice(-4);
-    return d.length >= 8 ? `${d.slice(0, 3)} xxxx-${last4}` : `xxxx-${last4}`;
+    if(/^0[23]0\d{8}$/.test(d)) return `${d.slice(0, 3)} ${d.slice(3, 7)} ${d.slice(7)}`;
+    return String(p).trim() || d;   // ຮູບແບບອື່ນ ສະແດງຕາມທີ່ຜູ້ສະໝັກພິມ
   };
   const logoUrl = new URL("SSMI LOGO FINAL3.png", location.href).href;
   const rowsHtml = (list, times, startNo) => list.map((a, i) => `
@@ -2034,7 +2034,7 @@ async function exportQueuePdf(){
       <td><b>${escapeHtml(a.name || "-")}</b></td>
       <td>${escapeHtml(a.position || "-")}</td>
       <td>${escapeHtml(appBranchLabel(a))}</td>
-      <td class="c ph">${escapeHtml(maskPhone(a.phone))}</td>
+      <td class="c ph">${escapeHtml(formatPhone(a.phone))}</td>
       <td class="note">${a.interviewMode === "online" ? "Online" : ""}</td>
     </tr>`).join("");
   /* ພາກ (ເຊົ້າ/ບ່າຍ) = ຫົວຂໍ້ + ຕາຕະລາງ ຢູ່ກ້ອນດຽວກັນ (ບໍ່ໃຫ້ຫົວຂໍ້ຄ້າງຢູ່ທ້າຍໜ້າ)
@@ -2052,7 +2052,7 @@ async function exportQueuePdf(){
       <tr class="ctx"><th colspan="7">${escapeHtml(dayText)} · ${label}</th></tr>
       <tr>
         <th class="c">ລຳດັບ</th><th class="c">ເວລາ</th>
-        <th>ຊື່ ແລະ ນາມສະກຸນ</th><th>ຕຳແໜ່ງ</th><th>ສາຂາ</th>
+        <th>ຊື່ ແລະ ນາມສະກຸນ</th><th>ຕຳແໜ່ງທີ່ສະໝັກ</th><th>ບ່ອນສະໝັກ</th>
         <th class="c">ເບີໂທ</th><th>ໝາຍເຫດ</th>
       </tr></thead>
       <tbody>${rowsHtml(list, times, startNo)}</tbody>
