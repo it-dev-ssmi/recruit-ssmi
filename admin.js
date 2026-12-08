@@ -1314,7 +1314,7 @@ $("sort-apps").addEventListener("change",     e => { appFilters.sort   = e.targe
    ບັນທຶກເປັນ applications/{id}.interviewOrder = 1, 2, 3 ... (ບໍ່ມີຊ່ອງວ່າງ ບໍ່ຊ້ຳ)
    ໜ້າຜູ້ສຳພາດຟັງ onSnapshot ຈຶ່ງອັບເດດເອງທັນທີ
    ========================================================================== */
-const queueFilters = { branch: "", status: "", q: "" };
+const queueFilters = { branch: "", dept: "", status: "", q: "" };
 let queueSortables = [];
 
 /* ສະຖານະທີ່ຖືວ່າ "ສຳພາດແລ້ວ" (ຜ່ານຄິວໄປແລ້ວ) */
@@ -1353,6 +1353,7 @@ function renderQueueBoard(){
   const poolAll = activeApps().filter(a => queueNo(a) === null);
   const pool = poolAll.filter(a => {
     if(queueFilters.branch && appBranchKey(a) !== queueFilters.branch) return false;
+    if(queueFilters.dept && (a.department || "") !== queueFilters.dept) return false;
     if(queueFilters.status && (a.status || "new") !== queueFilters.status) return false;
     if(q){
       const hay = [a.name, a.position, a.department, a.branch, a.phone].filter(Boolean).join(" ").toLowerCase();
@@ -1375,6 +1376,17 @@ function renderQueueBoard(){
   $("queue-filter-branch").innerHTML = `<option value="">ທຸກສາຂາ</option>` +
     branchKeys.map(k => `<option value="${escapeHtml(k)}">${escapeHtml(k === NO_BRANCH ? "ບໍ່ໄດ້ລະບຸສາຂາ" : k)}</option>`).join("");
   $("queue-filter-branch").value = queueFilters.branch;
+  /* ພະແນກ — ນັບຈຳນວນສະເພາະຄົນທີ່ຍັງບໍ່ໄດ້ຈັດຄິວ */
+  const deptCounts = new Map();
+  poolAll.forEach(a => { const d = a.department || ""; if(d) deptCounts.set(d, (deptCounts.get(d) || 0) + 1); });
+  $("queue-filter-dept").innerHTML = `<option value="">ທຸກພະແນກ</option>` +
+    [...deptCounts.entries()].sort((x, y) => x[0].localeCompare(y[0]))
+      .map(([d, n]) => `<option value="${escapeHtml(d)}">${escapeHtml(d)} (${n})</option>`).join("");
+  if(queueFilters.dept && !deptCounts.has(queueFilters.dept)){
+    $("queue-filter-dept").insertAdjacentHTML("beforeend",
+      `<option value="${escapeHtml(queueFilters.dept)}">${escapeHtml(queueFilters.dept)} (0)</option>`);
+  }
+  $("queue-filter-dept").value = queueFilters.dept;
   $("queue-filter-status").innerHTML = `<option value="">ທຸກສະຖານະ</option>` +
     STATUS_OPTIONS.map(o => `<option value="${o.value}">${o.label}</option>`).join("");
   $("queue-filter-status").value = queueFilters.status;
@@ -1486,6 +1498,7 @@ $("queue-clear-btn").addEventListener("click", () => {
 });
 
 $("queue-filter-branch").addEventListener("change", e => { queueFilters.branch = e.target.value; renderQueueBoard(); });
+$("queue-filter-dept").addEventListener("change",   e => { queueFilters.dept   = e.target.value; renderQueueBoard(); });
 $("queue-filter-status").addEventListener("change", e => { queueFilters.status = e.target.value; renderQueueBoard(); });
 $("queue-filter-q").addEventListener("input",       e => { queueFilters.q      = e.target.value; renderQueueBoard(); });
 

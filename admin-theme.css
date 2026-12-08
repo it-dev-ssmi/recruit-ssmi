@@ -380,7 +380,7 @@
 .queue-col-head h3{ margin: 0; font-family: var(--font-display); font-size: 1.05rem; color: var(--text-1); }
 .queue-col-count{ font-size: 0.82rem; color: var(--text-3); font-weight: 600; }
 .queue-pool-filters{ display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 12px; }
-.queue-pool-filters input{ grid-column: 1 / -1; }
+.queue-pool-filters input{ grid-column: 2 / 3; }
 .queue-pool-filters select, .queue-pool-filters input{
   width: 100%; min-width: 0; padding: 8px 10px;
   border: 1px solid var(--border); border-radius: 10px;
