@@ -5,7 +5,7 @@
    ========================================================================== */
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.13.0/firebase-app.js";
 import {
-  getFirestore, collection, doc, getDoc, getDocs, setDoc, query, orderBy, serverTimestamp, onSnapshot
+  getFirestore, collection, doc, getDoc, getDocs, setDoc, deleteDoc, query, orderBy, serverTimestamp, onSnapshot
 } from "https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore.js";
 import {
   getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged,
@@ -290,7 +290,14 @@ function queueState(){
 function applyQueueState(card, a, currentId){
   const inQueue = queueNo(a) !== null;
   card.classList.toggle("is-current", a.docId === currentId);
-  card.classList.toggle("is-done", inQueue && isQueueDone(a));
+  const done = inQueue && isQueueDone(a);
+  if(card.classList.contains("is-done") !== done){
+    card.classList.toggle("is-done", done);
+    /* ຫາກໍ່ຖືກໝາຍວ່າສຳພາດແລ້ວ → ພັບເກັບອັດຕະໂນມັດ */
+    card.classList.remove("is-expanded");
+    const t = card.querySelector("[data-done-toggle]");
+    if(t) t.textContent = "▸ ເບິ່ງລາຍລະອຽດ";
+  }
 }
 
 /* ປ້າຍເທິງລາຍການ: "ຕອນນີ້ຮອດຄິວ ... · ຖັດໄປ ..." */
@@ -487,6 +494,7 @@ function appCardHtml(a){
           <span class="app-status app-status--${escapeHtml(a.status || "new")}">${
             escapeHtml(STATUS_OPTIONS.find(s => s.value === a.status)?.label || a.status || "ໃໝ່")}</span>
           <span class="cond-slot">${condBadgeHtml(a)}</span>
+          <button type="button" class="done-toggle" data-done-toggle>▸ ເບິ່ງລາຍລະອຽດ</button>
         </div>
         <p class="app-position">${escapeHtml(a.position)} — ${escapeHtml(a.department)}
           ${a.advanceProfile ? '<span class="app-status" style="background:var(--brass-soft);color:var(--gold-text);margin-left:8px">ຝາກປະຫວັດລ່ວງໜ້າ</span>' : ""}</p>
@@ -517,6 +525,11 @@ function buildAppCard(a){
     el.addEventListener("click", () => openLightbox(el.dataset.photo));
   });
   bindEvalHandlers(card);
+  /* ບັດຂອງຄົນທີ່ສຳພາດແລ້ວ ຖືກພັບເກັບໄວ້ — ກົດເພື່ອເປີດ/ປິດເບິ່ງລາຍລະອຽດ */
+  card.querySelector("[data-done-toggle]")?.addEventListener("click", e => {
+    const open = card.classList.toggle("is-expanded");
+    e.currentTarget.textContent = open ? "▾ ພັບເກັບ" : "▸ ເບິ່ງລາຍລະອຽດ";
+  });
   return card;
 }
 
@@ -660,6 +673,8 @@ function renderEvalBlock(a){
         </div>
         <div class="eval-actions">
           <button type="button" class="btn btn--primary btn--sm" data-eval-save>ບັນທຶກຄະແນນ</button>
+          <button type="button" class="btn btn--ghost btn--sm eval-cancel-btn" data-eval-cancel
+                  ${mine ? "" : "hidden"}>ຍົກເລີກການໃຫ້ຄະແນນ</button>
           <span class="eval-mine" data-eval-status></span>
         </div>
         ${others ? `<div class="eval-others"><b>ຄະແນນຈາກຜູ້ສຳພາດຄົນອື່ນ:</b>${others}</div>` : ""}
@@ -673,14 +688,50 @@ function bindEvalHandlers(root){
 
     box.querySelectorAll(".score-chip").forEach(chip => {
       chip.addEventListener("click", () => {
+        /* ກົດປຸ່ມທີ່ເລືອກຢູ່ແລ້ວອີກຄັ້ງ = ເອົາອອກ (ບໍ່ໃຫ້ຄະແນນຫົວຂໍ້ນີ້) */
+        const wasActive = chip.classList.contains("is-active");
         box.querySelectorAll(`.score-chip[data-crit="${CSS.escape(chip.dataset.crit)}"]`)
            .forEach(c => c.classList.remove("is-active"));
-        chip.classList.add("is-active");
+        if(!wasActive) chip.classList.add("is-active");
       });
     });
 
     box.querySelector("[data-eval-save]").addEventListener("click", () => saveEvaluation(appId, box));
+    box.querySelector("[data-eval-cancel]")?.addEventListener("click", () => cancelEvaluation(appId, box));
   });
+}
+
+/* ຍົກເລີກການໃຫ້ຄະແນນ — ລຶບໃບປະເມີນຂອງຕົວເອງ (ບໍ່ກະທົບຄະແນນຂອງຜູ້ສຳພາດຄົນອື່ນ) */
+async function cancelEvaluation(appId, box){
+  const res = await Swal.fire({
+    icon: "warning",
+    title: "ຍົກເລີກການໃຫ້ຄະແນນ?",
+    text: "ຄະແນນ ແລະ ຄຳເຫັນທີ່ທ່ານໃຫ້ຜູ້ສະໝັກຄົນນີ້ຈະຖືກລຶບ (ຄະແນນຂອງຜູ້ສຳພາດຄົນອື່ນບໍ່ກະທົບ)",
+    showCancelButton: true,
+    confirmButtonText: "ຍົກເລີກການໃຫ້ຄະແນນ",
+    cancelButtonText: "ປິດ",
+    confirmButtonColor: "#dc2626",
+    cancelButtonColor: "#94a3b8",
+    reverseButtons: true
+  });
+  if(!res.isConfirmed) return;
+  const statusEl = box.querySelector("[data-eval-status]");
+  try {
+    await deleteDoc(doc(db, EVALUATIONS_COLLECTION, evalId(appId)));
+    evaluations = evaluations.filter(e => e.docId !== evalId(appId));
+    /* ລ້າງສິ່ງທີ່ເລືອກ/ພິມໄວ້ໃນກ່ອງ */
+    box.querySelectorAll(".score-chip.is-active").forEach(c => c.classList.remove("is-active"));
+    box.querySelectorAll(".eval-comment").forEach(i => { i.value = ""; });
+    box.querySelector("[data-eval-cancel]").hidden = true;
+    statusEl.textContent = "ຍົກເລີກການໃຫ້ຄະແນນແລ້ວ";
+    updateLiveEvaluations();
+    renderScoreboard();
+    Swal.fire({ icon: "success", title: "ຍົກເລີກການໃຫ້ຄະແນນແລ້ວ", toast: true,
+      position: "top-end", showConfirmButton: false, timer: 2000 });
+  } catch (err){
+    console.error(err);
+    Swal.fire({ icon: "error", title: "ຜິດພາດ", text: "ຍົກເລີກບໍ່ສຳເລັດ: " + err.message });
+  }
 }
 
 async function saveEvaluation(appId, box){
@@ -760,6 +811,8 @@ async function saveEvaluation(appId, box){
   try {
     // บันทึกลงฐานข้อมูล[cite: 2]
     await setDoc(doc(db, EVALUATIONS_COLLECTION, evalId(appId)), payload);
+    const cancelBtn = box.querySelector("[data-eval-cancel]");
+    if(cancelBtn) cancelBtn.hidden = false;
     
     // อัปเดตข้อมูลในหน่วยความจำ
     const idx = evaluations.findIndex(e => e.docId === evalId(appId));
@@ -987,6 +1040,14 @@ if (toggleAdvBtn && advFiltersBox) {
 $("my-name").addEventListener("input", e => {
   ME.name = e.target.value.trim();
   try { localStorage.setItem("ssmi-my-name", ME.name); } catch (err){}
+});
+
+/* ຄລິກບ່ອນອື່ນ → ພັບ "ຂໍ້ມູນເພີ່ມເຕີມ" / "ຂໍ້ຄວາມຈາກຜູ້ສະໝັກ" ທີ່ເປີດຄ້າງໄວ້ກັບຄືນ
+   (ບໍ່ແຕະກ່ອງໃຫ້ຄະແນນ ເພື່ອບໍ່ໃຫ້ລົບກວນຕອນກຳລັງກອກ) */
+document.addEventListener("click", e => {
+  document.querySelectorAll("#apps-list details.app-message[open]:not(.eval-block)").forEach(d => {
+    if(!d.contains(e.target)) d.open = false;
+  });
 });
 
 /* ປຸ່ມ "ໄປທີ່ບັດ" ໃນປ້າຍຄິວ */

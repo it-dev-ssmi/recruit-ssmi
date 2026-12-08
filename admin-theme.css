@@ -472,8 +472,41 @@
   .queue-now-side{ align-items: flex-start; }
 }
 .app-card.is-current{ border: 2px solid #4f46e5; box-shadow: 0 0 0 4px rgba(79,70,229,.12), var(--shadow-md); }
-.app-card.is-done{ opacity: .6; }
-.app-card.is-done:hover, .app-card.is-done:focus-within{ opacity: 1; }
+/* การ์ดคนที่สัมภาษณ์แล้ว: เทาถาวร + พับเก็บ (เปิดดูได้ด้วยปุ่ม "ເບິ່ງລາຍລະອຽດ") */
+.app-card.is-done{
+  filter: saturate(.6);
+  opacity: .6;
+  background: #f8fafc;
+  padding-top: 14px; padding-bottom: 14px;
+  transition: opacity .2s ease;
+}
+.app-card.is-done.is-expanded{ opacity: .8; }
+.app-card.is-done:not(.is-expanded) .app-photo{ display: none; }
+.app-card.is-done:not(.is-expanded) .app-card-main > :not(.app-card-top):not(.app-position){ display: none; }
+.app-card.is-done:not(.is-expanded) .app-position{ margin-bottom: 0; }
+.done-toggle{ display: none; }
+.app-card.is-done .done-toggle{
+  display: inline-flex; align-items: center;
+  margin-left: auto;
+  padding: 4px 12px; border-radius: 999px;
+  border: 1px solid var(--border); background: #fff;
+  font: inherit; font-size: 0.78rem; font-weight: 600; color: var(--text-3);
+  cursor: pointer;
+}
+
+/* ปุ่มยกเลิกการให้คะแนน (หน้า interview) */
+.eval-cancel-btn{ color: var(--error, #dc2626); border-color: #fca5a5; }
+.eval-cancel-btn:hover{ background: #fee2e2; }
+.eval-cancel-btn[hidden]{ display: none; }
+
+/* สไลด์เปิด/ปิด <details> (ข้อมูลเพิ่มเติม ฯลฯ) — browser ที่ไม่รองรับจะเปิด/ปิดทันทีตามปกติ */
+:root{ interpolate-size: allow-keywords; }
+details.app-message::details-content{
+  height: 0;
+  overflow: clip;
+  transition: height .3s ease, content-visibility .3s allow-discrete;
+}
+details.app-message[open]::details-content{ height: auto; }
 
 /* สลับ ใบสมัครปัจจุบัน / ยกเลิกแล้ว */
 .view-switch{
