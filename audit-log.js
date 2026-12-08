@@ -22,6 +22,7 @@ export const AUDIT_ACTIONS = {
   app_restore:       { label: "ກູ້ຄືນໃບສະໝັກ",          group: "app" },
   queue_update:      { label: "ຈັດຄິວສຳພາດ",            group: "queue" },
   queue_interviewed: { label: "ໝາຍສຳພາດແລ້ວ",          group: "queue" },
+  queue_export:      { label: "Export ຕາຕະລາງສຳພາດ",     group: "queue" },
   staff_create:      { label: "ສ້າງບັນຊີຜູ້ໃຊ້",          group: "staff" },
   staff_role:        { label: "ກຳນົດ/ແກ້ໄຂບົດບາດ",       group: "staff" },
   staff_remove:      { label: "ລຶບບົດບາດຜູ້ໃຊ້",          group: "staff" },

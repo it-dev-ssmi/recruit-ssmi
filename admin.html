@@ -351,6 +351,7 @@
             </p>
             <div class="panel-toolbar">
               <span class="form-status" id="queue-status" role="status"></span>
+              <button type="button" class="btn btn--primary btn--sm" id="queue-export-btn">📄 Export PDF ຕາຕະລາງສຳພາດ</button>
               <button type="button" class="btn btn--danger btn--sm" id="queue-clear-btn">ລ້າງຄິວທັງໝົດ</button>
             </div>
             <div class="queue-board">
@@ -359,6 +360,12 @@
                   <h3>ຄິວສຳພາດ</h3>
                   <span class="queue-col-count" id="queue-main-count">0 ຄົນ</span>
                 </header>
+                <!-- ວັນສຳພາດ (ແຍກຄິວແຕ່ລະວັນ) -->
+                <div class="queue-days">
+                  <div class="queue-day-tabs" id="queue-day-tabs" role="tablist" aria-label="ວັນສຳພາດ"></div>
+                  <button type="button" class="btn btn--ghost btn--sm" id="queue-add-day">+ ເພີ່ມວັນສຳພາດ</button>
+                </div>
+
                 <label class="queue-slot-setting">
                   ⏱ ເວລາຕໍ່ຄົນ
                   <input type="number" id="queue-slot" min="5" max="240" step="5" value="20">

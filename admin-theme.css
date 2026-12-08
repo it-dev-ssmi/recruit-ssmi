@@ -675,6 +675,51 @@ details.app-message[open]::details-content{ height: auto; }
 }
 .queue-time:hover{ background: #e0e7ff; }
 .queue-time.is-manual{ border-color: #fcd34d; background: #fef3c7; color: #b45309; }
+.queue-mode{
+  padding: 3px 10px; border-radius: 999px;
+  border: 1px solid #e2e8f0; background: #f8fafc; color: #475569;
+  font: inherit; font-size: 0.78rem; font-weight: 700; cursor: pointer;
+}
+.queue-mode:hover{ border-color: #94a3b8; }
+.queue-mode.is-online{ border-color: #67e8f9; background: #ecfeff; color: #0e7490; }
+
+/* แท็บวันสัมภาษณ์ (admin) */
+.queue-days{ display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 12px; }
+.queue-day-tabs{ display: flex; flex-wrap: wrap; gap: 6px; flex: 1; min-width: 0; }
+.queue-day-tab{
+  display: inline-flex; align-items: center;
+  border: 1px solid var(--border); border-radius: 999px; background: var(--surface);
+  overflow: hidden;
+}
+.queue-day-tab > button{
+  border: 0; background: transparent; cursor: pointer;
+  padding: 6px 12px; font: inherit; font-size: 0.85rem; font-weight: 600; color: var(--text-2, #334155);
+}
+.queue-day-tab small{ font-weight: 500; opacity: .75; margin-left: 2px; }
+.queue-day-tab.is-today{ border-color: #fcd34d; }
+.queue-day-tab.is-active{ background: var(--accent, #4f46e5); border-color: transparent; }
+.queue-day-tab.is-active > button{ color: #fff; }
+.queue-day-tab .queue-day-del{ padding: 6px 10px 6px 4px; font-size: 0.8rem; opacity: .8; }
+.queue-day-tab .queue-day-del:hover{ opacity: 1; }
+.queue-day-empty{ color: var(--text-3); font-size: 0.85rem; }
+
+/* แถวในคิว: กระชับขึ้น (ไม่มีตำแหน่ง) */
+.queue-item--queued{ padding: 8px 10px; gap: 8px; }
+.queue-item--queued .queue-meta{ margin-top: 4px; }
+.queue-item--queued .queue-no{ width: 26px; height: 26px; font-size: 0.82rem; }
+
+/* เลือกวันสัมภาษณ์ (หน้า interview) */
+.iv-days{ display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 12px; }
+.iv-days[hidden]{ display: none; }
+.iv-days-label{ font-size: 0.88rem; font-weight: 700; color: var(--text-2, #334155); margin-right: 4px; }
+.iv-day{
+  padding: 7px 14px; border-radius: 999px;
+  border: 1px solid var(--border); background: var(--surface); color: var(--text-1);
+  font: inherit; font-size: 0.88rem; font-weight: 600; cursor: pointer;
+}
+.iv-day small{ margin-left: 4px; padding: 0 6px; border-radius: 999px; background: rgba(15,23,42,.07); font-size: 0.75rem; }
+.iv-day.is-active{ background: linear-gradient(135deg, #4f46e5, #7c3aed); border-color: transparent; color: #fff; }
+.iv-day.is-active small{ background: rgba(255,255,255,.25); }
 
 .queue-ghost{ opacity: .35; border-style: dashed; }
 .queue-chosen{ box-shadow: 0 8px 20px rgba(79,70,229,.25); }

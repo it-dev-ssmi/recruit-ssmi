@@ -137,7 +137,7 @@
 
   @media print {
     .site-header, .site-footer, .panel-toolbar, #apps-filter-bar, .no-print,
-    .view-tabs, .view-bar, .queue-now, .queue-end, .rank-check, .eval-block { display: none !important; }
+    .view-tabs, .view-bar, .iv-days, .queue-now, .queue-end, .rank-check, .eval-block { display: none !important; }
     .app-card, .rank-card { break-inside: avoid; page-break-inside: avoid; }
     .rank-card.print-skip { display: none !important; }
     .rank-detail[open] > summary { display: none; }
@@ -264,6 +264,8 @@
         </div>
 
         <!-- ປ້າຍຄິວ: ຕອນນີ້ຮອດໃຜ / ຖັດໄປ (Realtime ຈາກແທັບ "ລຳດັບສຳພາດ" ຂອງ admin) -->
+        <!-- ເລືອກວັນສຳພາດ (ຖ້າມີຫຼາຍວັນ) -->
+        <div id="iv-days" class="iv-days" role="tablist" aria-label="ວັນສຳພາດ" hidden></div>
         <div id="queue-now" class="queue-now" role="status" aria-live="polite" hidden></div>
 
         <div id="apps-list" class="apps-list">

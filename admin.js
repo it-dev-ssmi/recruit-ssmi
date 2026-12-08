@@ -7,7 +7,7 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/10.13.0/fireba
 import {
   getFirestore, collection, doc, setDoc, addDoc, updateDoc, deleteDoc,
   getDocs, getDoc, query, orderBy, deleteField, writeBatch, serverTimestamp,
-  onSnapshot, limit
+  onSnapshot, limit, FieldPath
 } from "https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore.js";
 import {
   getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged,
@@ -969,7 +969,9 @@ const queueNo = a => (Number.isFinite(a.interviewOrder) && a.interviewOrder > 0)
 const submittedMs = a => a.submittedAt?.toMillis?.() || 0;
 function byQueue(x, y){
   const qx = queueNo(x), qy = queueNo(y);
-  if(qx !== null && qy !== null) return (qx - qy) || (submittedMs(x) - submittedMs(y));
+  /* ເລກຄິວນັບໃໝ່ທຸກວັນ → ຮຽງຕາມວັນກ່ອນ */
+  if(qx !== null && qy !== null) return String(x.interviewDate || "").localeCompare(String(y.interviewDate || ""))
+    || (qx - qy) || (submittedMs(x) - submittedMs(y));
   if(qx !== null) return -1;
   if(qy !== null) return 1;
   return submittedMs(y) - submittedMs(x);
@@ -1066,7 +1068,8 @@ async function loadApplications(){
 
 function formatDate(ts){
   if(!ts?.toDate) return "-";
-  return ts.toDate().toLocaleString("lo-LA", { dateStyle: "medium", timeStyle: "short" });
+  const dt = ts.toDate();
+  return `${laoDate(dt)} ${laoTime(dt)}`;
 }
 
 
@@ -1181,7 +1184,7 @@ function renderApplications(){
       ${renderApplicantPhoto(a)}
       <div class="app-card-main">
         <div class="app-card-top">
-          ${queueNo(a) !== null ? `<span class="queue-badge">ຄິວທີ ${queueNo(a)}${a.interviewTime ? ` · 🕘 ${escapeHtml(a.interviewTime)}` : ""}</span>` : ""}
+          ${queueNo(a) !== null ? `<span class="queue-badge">${isDayKey(a.interviewDate) ? `${escapeHtml(dayLabel(a.interviewDate))} · ` : ""}ຄິວທີ ${queueNo(a)}${a.interviewTime ? ` · 🕘 ${escapeHtml(a.interviewTime)}` : ""}${a.interviewMode === "online" ? " · 💻 Online" : ""}</span>` : ""}
           <h3>${escapeHtml(a.name)}</h3>
           <span class="app-status app-status--${escapeHtml(a.status || "new")}">${escapeHtml(STATUS_OPTIONS.find(s => s.value === a.status)?.label || a.status || "ໃໝ່")}</span>
           ${condBadgeHtml(a)}
@@ -1329,25 +1332,28 @@ async function archiveApplication(docId){
       interviewOrder: deleteField(),
       interviewSession: deleteField(),
       interviewTime: deleteField(),
-      interviewTimeManual: deleteField()
+      interviewTimeManual: deleteField(),
+      interviewDate: deleteField(),
+      interviewMode: deleteField()
     });
     const wasQueued = queueNo(a) !== null;
+    const archivedDay = wasQueued ? dayOf(a) : "";
     logAction("app_archive", `ຍົກເລີກໃບສະໝັກຂອງ ${a.name || ""} — ເຫດຜົນ: ${reason.trim()}`,
       { targetType: "application", targetId: docId, targetLabel: a.name || "",
         details: { reason: reason.trim(), position: a.position || "" } });
     Object.assign(a, { archived: true, archivedAt: { toDate: () => new Date() },
       archivedBy: auth.currentUser?.email || "", archiveReason: reason.trim() });
-    delete a.interviewOrder; delete a.interviewSession; delete a.interviewTime; delete a.interviewTimeManual;
+    delete a.interviewOrder; delete a.interviewSession; delete a.interviewTime; delete a.interviewTimeManual; delete a.interviewDate;
     setStatus($("apps-status"), `ຍົກເລີກໃບສະໝັກຂອງ ${a.name || ""} ແລ້ວ — ເບິ່ງໄດ້ໃນໝວດ "ຍົກເລີກແລ້ວ"`, "ok");
     Swal.fire({ icon: "success", title: "ຍົກເລີກໃບສະໝັກແລ້ວ", text: "ເບິ່ງໄດ້ໃນໝວດ \"ຍົກເລີກແລ້ວ\"",
       toast: true, position: "top-end", showConfirmButton: false, timer: 2500 });
     /* ຈັດເລກຄິວໃໝ່ໃຫ້ຕໍ່ເນື່ອງ (ບໍ່ໃຫ້ມີຊ່ອງວ່າງ) */
     if(wasQueued){
-      const rest = activeApps().filter(x => queueNo(x) !== null).sort(byQueue);
+      const rest = activeApps().filter(x => queueNo(x) !== null && dayOf(x) === archivedDay).sort(byQueue);
       await saveQueue({
         am: rest.filter(x => appSession(x) === "am").map(x => x.docId),
         pm: rest.filter(x => appSession(x) === "pm").map(x => x.docId)
-      }, { silent: true });
+      }, { silent: true, day: archivedDay });
     }
     renderAppFilterOptions();
     renderApplications();
@@ -1432,28 +1438,71 @@ let queueSortables = [];
 const QUEUE_DONE = new Set(["interviewed", "accepted", "rejected"]);
 const isQueueDone = a => QUEUE_DONE.has(a.status);
 
-/* ---------- ເວລາຄິວ: ພາກເຊົ້າ / ພາກບ່າຍ (settings/interviewQueue) ----------
+/* ---------- ຄິວແຍກຕາມວັນ + ພາກເຊົ້າ / ພາກບ່າຍ ----------
    applications/{id}:
-     interviewOrder      = ລຳດັບລວມ 1..n (ເຊົ້າກ່ອນ ແລ້ວຈຶ່ງບ່າຍ)
+     interviewDate       = "YYYY-MM-DD" (ວັນສຳພາດ)
+     interviewOrder      = ລຳດັບໃນວັນນັ້ນ 1..n (ເຊົ້າກ່ອນ ແລ້ວຈຶ່ງບ່າຍ)
      interviewSession    = "am" | "pm"
      interviewTime       = "HH:MM" (ຄຳນວນອັດຕະໂນມັດ ຫຼື ກຳນົດເອງ)
-     interviewTimeManual = true ຖ້າ admin ກຳນົດເວລາເອງ → ຄົນຖັດໄປນັບຕໍ່ຈາກເວລານັ້ນ */
+     interviewTimeManual = true ຖ້າ admin ກຳນົດເວລາເອງ → ຄົນຖັດໄປນັບຕໍ່ຈາກເວລານັ້ນ
+   settings/interviewQueue:
+     amStart / pmStart / slotMinutes = ຄ່າເລີ່ມຕົ້ນ
+     days = { "YYYY-MM-DD": { amStart, pmStart, slotMinutes } }  (ຕັ້ງແຍກແຕ່ລະວັນ) */
 const QUEUE_SETTINGS_DEFAULT = { amStart: "08:30", pmStart: "13:30", slotMinutes: 20 };
-let queueSettings = { ...QUEUE_SETTINGS_DEFAULT };
+let queueSettings = { ...QUEUE_SETTINGS_DEFAULT, days: {} };
 let queueSettingsLoaded = false;
 let applicationsLoaded = false;
 let queueSyncPending = false;
+let queueDay = "";            // ວັນທີ່ກຳລັງຈັດຄິວ
 const SESSION_LABEL = { am: "🌅 ພາກເຊົ້າ", pm: "🌇 ພາກບ່າຍ" };
+
+const todayKey = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
+const isDayKey = k => /^\d{4}-\d{2}-\d{2}$/.test(k || "");
+/* ວັນທີແບບລາວ: ວັນ DD/MM/YYYY (browser ສ່ວນຫຼາຍບໍ່ຮອງຮັບ locale lo-LA ຈຶ່ງຂຽນເອງ) */
+const LAO_WEEKDAYS = ["ອາທິດ", "ຈັນ", "ອັງຄານ", "ພຸດ", "ພະຫັດ", "ສຸກ", "ເສົາ"];
+const pad2 = n => String(n).padStart(2, "0");
+const laoDate = dt => `${pad2(dt.getDate())}/${pad2(dt.getMonth() + 1)}/${dt.getFullYear()}`;
+const laoTime = (dt, sec = false) => `${pad2(dt.getHours())}:${pad2(dt.getMinutes())}${sec ? ":" + pad2(dt.getSeconds()) : ""}`;
+function dayLabel(k){
+  if(!isDayKey(k)) return k || "-";
+  const [y, m, d] = k.split("-").map(Number);
+  const dt = new Date(y, m - 1, d);
+  return `${LAO_WEEKDAYS[dt.getDay()]} ${laoDate(dt)}`;
+}
+const daySettings = day => ({
+  amStart: queueSettings.amStart || QUEUE_SETTINGS_DEFAULT.amStart,
+  pmStart: queueSettings.pmStart || QUEUE_SETTINGS_DEFAULT.pmStart,
+  slotMinutes: queueSettings.slotMinutes || QUEUE_SETTINGS_DEFAULT.slotMinutes,
+  ...(queueSettings.days?.[day] || {})
+});
+
+/* ລາຍການວັນທັງໝົດ: ວັນທີ່ຕັ້ງໄວ້ ∪ ວັນທີ່ມີຄົນຢູ່ໃນຄິວ */
+function queueDays(){
+  const set = new Set(Object.keys(queueSettings.days || {}).filter(isDayKey));
+  let legacy = false;
+  activeApps().forEach(a => {
+    if(queueNo(a) === null) return;
+    if(isDayKey(a.interviewDate)) set.add(a.interviewDate); else legacy = true;
+  });
+  /* ຄິວເກົ່າ (ກ່ອນມີວັນ) ແລະ ຍັງບໍ່ມີວັນໃດເລີຍ → ຖືວ່າເປັນມື້ນີ້ */
+  if(legacy && !set.size) set.add(todayKey());
+  return [...set].sort();
+}
+/* ວັນຂອງ 1 ຄົນ — ຂໍ້ມູນເກົ່າທີ່ຍັງບໍ່ມີວັນ ຈະຖືວ່າຢູ່ວັນທຳອິດ */
+function dayOf(a){
+  if(isDayKey(a.interviewDate)) return a.interviewDate;
+  return queueDays()[0] || queueDay || todayKey();
+}
 
 async function loadQueueSettings(){
   try {
     const snap = await getDoc(doc(db, SETTINGS_COLLECTION, "interviewQueue"));
-    if(snap.exists()) queueSettings = { ...QUEUE_SETTINGS_DEFAULT, ...snap.data() };
+    if(snap.exists()) queueSettings = { ...QUEUE_SETTINGS_DEFAULT, days: {}, ...snap.data() };
   } catch (err){ console.warn("ໂຫຼດການຕັ້ງຄ່າເວລາຄິວບໍ່ໄດ້:", err); }
   queueSettingsLoaded = true;
-  $("queue-am-start").value = queueSettings.amStart;
-  $("queue-pm-start").value = queueSettings.pmStart;
-  $("queue-slot").value = queueSettings.slotMinutes;
   renderQueueBoard();
 }
 
@@ -1463,8 +1512,8 @@ const toHHMM = n => `${String(Math.floor(n / 60) % 24).padStart(2, "0")}:${Strin
 
 /* ຄຳນວນເວລາຂອງແຕ່ລະຄົນ: ເລີ່ມຈາກເວລາເລີ່ມຂອງພາກ ຄົນລະ N ນາທີ
    ຄົນທີ່ກຳນົດເວລາເອງ ໃຊ້ເວລານັ້ນ ແລ້ວຄົນຖັດໄປນັບຕໍ່ຈາກນັ້ນ */
-function computeTimes(ids, startHHMM, manualMap){
-  const slot = Math.max(5, Number(queueSettings.slotMinutes) || 20);
+function computeTimes(ids, startHHMM, manualMap, slotMinutes){
+  const slot = Math.max(5, Number(slotMinutes) || 20);
   let t = toMin(startHHMM) ?? 510;
   return ids.map(id => {
     const m = toMin(manualMap.get(id));
@@ -1483,13 +1532,17 @@ function queueItemHtml(a, no, isCurrent = false, time = ""){
   const statusLabel = STATUS_OPTIONS.find(s => s.value === a.status)?.label || a.status || "ໃໝ່";
   const manual = !!a.interviewTimeManual;
   return `
-    <li class="queue-item ${inQueue && done ? "is-done" : ""} ${isCurrent ? "is-current" : ""}" data-docid="${escapeHtml(a.docId)}">
+    <li class="queue-item ${inQueue ? "queue-item--queued" : ""} ${inQueue && done ? "is-done" : ""} ${isCurrent ? "is-current" : ""}" data-docid="${escapeHtml(a.docId)}">
       <span class="queue-handle" aria-hidden="true">⋮⋮</span>
       ${inQueue ? `<span class="queue-no">${done ? "✓" : no}</span>` : ""}
       <div class="queue-info">
         <b>${escapeHtml(a.name || "-")}${isCurrent ? ` <em class="queue-now-tag">ກຳລັງສຳພາດ</em>` : ""}</b>
-        <span>${escapeHtml(a.position || "-")} · ${escapeHtml(appBranchLabel(a))}</span>
+        ${inQueue
+          ? `<span>${escapeHtml(appBranchLabel(a))}</span>`
+          : `<span>${escapeHtml(a.position || "-")} · ${escapeHtml(appBranchLabel(a))}</span>`}
         <div class="queue-meta">
+          ${inQueue ? `<button type="button" class="queue-mode ${a.interviewMode === "online" ? "is-online" : ""}" data-queue-act="mode"
+                  title="ກົດເພື່ອສະຫຼັບ ສຳພາດ Online / ຕົວຈິງ">${a.interviewMode === "online" ? "💻 Online" : "🏢 ຕົວຈິງ"}</button>` : ""}
           ${inQueue ? `<button type="button" class="queue-time ${manual ? "is-manual" : ""}" data-queue-act="time"
                   title="${manual ? "ເວລາກຳນົດເອງ — ກົດເພື່ອແກ້ໄຂ" : "ເວລາອັດຕະໂນມັດ — ກົດເພື່ອກຳນົດເອງ"}">🕘 ${escapeHtml(time)}${manual ? " ✎" : ""}</button>` : ""}
           <span class="app-status app-status--${escapeHtml(a.status || "new")}">${escapeHtml(statusLabel)}</span>
@@ -1500,26 +1553,62 @@ function queueItemHtml(a, no, isCurrent = false, time = ""){
       </div>
       <button type="button" class="queue-act ${inQueue ? "queue-act--remove" : ""}"
               data-queue-act="${inQueue ? "remove" : "add"}"
-              title="${inQueue ? "ເອົາອອກຈາກຄິວ" : "ເພີ່ມທ້າຍພາກເຊົ້າ"}">${inQueue ? "✕" : "+"}</button>
+              title="${inQueue ? "ເອົາອອກຈາກຄິວ" : "ເພີ່ມທ້າຍພາກເຊົ້າ ຂອງວັນທີ່ເລືອກ"}">${inQueue ? "✕" : "+"}</button>
     </li>`;
 }
 
-function renderQueueBoard(){
-  const queuedAll = activeApps().filter(a => queueNo(a) !== null).sort(byQueue);
-  const am = queuedAll.filter(a => appSession(a) === "am");
-  const pm = queuedAll.filter(a => appSession(a) === "pm");
+/* ຄົນໃນຄິວຂອງ 1 ວັນ ແຍກເຊົ້າ/ບ່າຍ ພ້ອມເວລາ */
+function dayQueue(day){
+  const s = daySettings(day);
+  const queued = activeApps().filter(a => queueNo(a) !== null && dayOf(a) === day).sort(byQueue);
+  const am = queued.filter(a => appSession(a) === "am");
+  const pm = queued.filter(a => appSession(a) === "pm");
   const manual = manualTimeMap();
-  const amTimes = computeTimes(am.map(a => a.docId), queueSettings.amStart, manual);
-  const pmTimes = computeTimes(pm.map(a => a.docId), queueSettings.pmStart, manual);
+  return {
+    am, pm, s,
+    amTimes: computeTimes(am.map(a => a.docId), s.amStart, manual, s.slotMinutes),
+    pmTimes: computeTimes(pm.map(a => a.docId), s.pmStart, manual, s.slotMinutes)
+  };
+}
+
+function renderQueueDayTabs(days){
+  const queuedAll = activeApps().filter(a => queueNo(a) !== null);
+  $("queue-day-tabs").innerHTML = days.length ? days.map(d => {
+    const n = queuedAll.filter(a => dayOf(a) === d).length;
+    const active = d === queueDay;
+    return `<span class="queue-day-tab ${active ? "is-active" : ""} ${d === todayKey() ? "is-today" : ""}">
+      <button type="button" data-queue-day="${d}" role="tab" aria-selected="${active}">
+        ${escapeHtml(dayLabel(d))}${d === todayKey() ? " (ມື້ນີ້)" : ""} <small>${n} ຄົນ</small></button>
+      ${active ? `<button type="button" class="queue-day-del" data-queue-day-del="${d}" title="ລຶບວັນນີ້">✕</button>` : ""}
+    </span>`;
+  }).join("") : `<span class="queue-day-empty">ຍັງບໍ່ມີວັນສຳພາດ — ກົດ "+ ເພີ່ມວັນສຳພາດ"</span>`;
+}
+
+function renderQueueBoard(){
+  const days = queueDays();
+  if(!days.includes(queueDay)){
+    queueDay = days.includes(todayKey()) ? todayKey()
+      : (days.find(d => d >= todayKey()) || days[days.length - 1] || "");
+  }
+  renderQueueDayTabs(days);
+  const hasDay = !!queueDay;
+  document.querySelectorAll(".queue-session, .queue-slot-setting").forEach(el => { el.hidden = !hasDay; });
+
+  const { am, pm, s, amTimes, pmTimes } = hasDay ? dayQueue(queueDay)
+    : { am: [], pm: [], s: daySettings(""), amTimes: [], pmTimes: [] };
+  $("queue-am-start").value = s.amStart;
+  $("queue-pm-start").value = s.pmStart;
+  $("queue-slot").value = s.slotMinutes;
   const currentId = [...am, ...pm].find(a => !isQueueDone(a))?.docId;
 
-  /* ຂໍ້ມູນເກົ່າ (ກ່ອນມີພາກ/ເວລາ) ຫຼື ເວລາບໍ່ກົງກັບທີ່ຄຳນວນ → ບັນທຶກໃຫ້ເອງ 1 ເທື່ອ */
-  if(queueSettingsLoaded && applicationsLoaded && !queueSyncPending){
-    const stale = am.some((a, i) => a.interviewSession !== "am" || a.interviewTime !== amTimes[i])
-               || pm.some((a, i) => a.interviewSession !== "pm" || a.interviewTime !== pmTimes[i]);
+  /* ຂໍ້ມູນເກົ່າ (ກ່ອນມີວັນ/ພາກ/ເວລາ) ຫຼື ເວລາບໍ່ກົງກັບທີ່ຄຳນວນ → ບັນທຶກໃຫ້ເອງ 1 ເທື່ອ */
+  if(hasDay && queueSettingsLoaded && applicationsLoaded && !queueSyncPending){
+    const stale = am.some((a, i) => a.interviewSession !== "am" || a.interviewTime !== amTimes[i] || a.interviewDate !== queueDay || queueNo(a) !== i + 1)
+               || pm.some((a, i) => a.interviewSession !== "pm" || a.interviewTime !== pmTimes[i] || a.interviewDate !== queueDay || queueNo(a) !== am.length + i + 1);
     if(stale){
       queueSyncPending = true;
-      setTimeout(() => saveQueue({ am: am.map(a => a.docId), pm: pm.map(a => a.docId) }, { silent: true })
+      const day = queueDay;
+      setTimeout(() => saveQueue({ am: am.map(a => a.docId), pm: pm.map(a => a.docId) }, { silent: true, day })
         .finally(() => { queueSyncPending = false; }), 0);
     }
   }
@@ -1528,7 +1617,7 @@ function renderQueueBoard(){
   $("queue-list-pm").innerHTML = pm.map((a, i) => queueItemHtml(a, am.length + i + 1, a.docId === currentId, pmTimes[i])).join("");
   $("queue-empty-am").hidden = am.length > 0;
   $("queue-empty-pm").hidden = pm.length > 0;
-  const slot = Math.max(5, Number(queueSettings.slotMinutes) || 20);
+  const slot = Math.max(5, Number(s.slotMinutes) || 20);
   const endOf = times => times.length ? ` · ${times[0]}–${toHHMM(toMin(times[times.length - 1]) + slot)}` : "";
   $("queue-am-count").textContent = `${am.length} ຄົນ${endOf(amTimes)}`;
   $("queue-pm-count").textContent = `${pm.length} ຄົນ${endOf(pmTimes)}`;
@@ -1546,10 +1635,12 @@ function renderQueueBoard(){
     return true;
   });
   $("queue-pool").innerHTML = pool.map(a => queueItemHtml(a, null)).join("");
-  $("queue-main-count").textContent = `${queuedAll.length} ຄົນ`;
+  const totalQueued = activeApps().filter(a => queueNo(a) !== null).length;
+  $("queue-main-count").textContent = hasDay
+    ? `${dayLabel(queueDay, true)} · ${am.length + pm.length} ຄົນ` : "0 ຄົນ";
   $("queue-pool-count").textContent = pool.length === poolAll.length
     ? `${poolAll.length} ຄົນ` : `${pool.length} / ${poolAll.length} ຄົນ`;
-  $("queue-count").textContent = queuedAll.length ? `(${queuedAll.length})` : "";
+  $("queue-count").textContent = totalQueued ? `(${totalQueued})` : "";
 
   /* ຕົວກອງຂອງຝັ່ງ "ຍັງບໍ່ໄດ້ຈັດຄິວ" */
   const branchKeys = [...new Set(applications.map(appBranchKey))];
@@ -1590,7 +1681,7 @@ function initQueueSortables(){
   const common = {
     group: "interview-queue",
     animation: 160,
-    filter: ".queue-act, .queue-done-btn, .queue-time",
+    filter: ".queue-act, .queue-done-btn, .queue-time, .queue-mode",
     preventOnFilter: false,
     ghostClass: "queue-ghost",
     chosenClass: "queue-chosen"
@@ -1606,65 +1697,143 @@ function initQueueSortables(){
 const idsIn = el => [...el.querySelectorAll(".queue-item")].map(li => li.dataset.docid).filter(Boolean);
 const currentQueueState = () => ({ am: idsIn($("queue-list-am")), pm: idsIn($("queue-list-pm")) });
 
-/* ບັນທຶກຄິວ: ລຳດັບ + ພາກ + ເວລາ — ຂຽນສະເພາະເອກະສານທີ່ປ່ຽນແທ້ ດ້ວຍ writeBatch
-   ຄົນທີ່ບໍ່ຢູ່ໃນ state ຈະຖືກຖອນອອກຈາກຄິວ */
-async function saveQueue(state, { silent = false } = {}){
+/* ບັນທຶກຄິວຂອງ 1 ວັນ: ລຳດັບ + ພາກ + ເວລາ + ວັນ — ຂຽນສະເພາະເອກະສານທີ່ປ່ຽນແທ້ ດ້ວຍ writeBatch
+   ຄົນໃນວັນນັ້ນທີ່ບໍ່ຢູ່ໃນ state ຈະຖືກຖອນອອກຈາກຄິວ (ວັນອື່ນບໍ່ກະທົບ) */
+async function saveQueue(state, { silent = false, day = queueDay } = {}){
+  if(!isDayKey(day)){
+    setStatus($("queue-status"), "ກະລຸນາເພີ່ມວັນສຳພາດກ່ອນ ແລ້ວຈຶ່ງຈັດຄິວ", "err");
+    renderQueueBoard();
+    return;
+  }
+  const s = daySettings(day);
   const manual = manualTimeMap();
-  const amTimes = computeTimes(state.am, queueSettings.amStart, manual);
-  const pmTimes = computeTimes(state.pm, queueSettings.pmStart, manual);
+  const amTimes = computeTimes(state.am, s.amStart, manual, s.slotMinutes);
+  const pmTimes = computeTimes(state.pm, s.pmStart, manual, s.slotMinutes);
   const want = new Map();
   state.am.forEach((id, i) => want.set(id, { order: i + 1, session: "am", time: amTimes[i] }));
   state.pm.forEach((id, i) => want.set(id, { order: state.am.length + i + 1, session: "pm", time: pmTimes[i] }));
 
   let orderChanged = false;
-  const changes = activeApps().map(a => ({ a, next: want.get(a.docId) || null })).filter(({ a, next }) => {
-    if(!next){
-      const had = queueNo(a) !== null || a.interviewSession || a.interviewTime || a.interviewTimeManual;
-      if(queueNo(a) !== null) orderChanged = true;
-      return !!had;
-    }
-    if(queueNo(a) !== next.order || appSession(a) !== next.session || !a.interviewSession) orderChanged = true;
-    return queueNo(a) !== next.order || a.interviewSession !== next.session || a.interviewTime !== next.time;
-  });
+  const changes = activeApps()
+    .filter(a => want.has(a.docId) || (queueNo(a) !== null && dayOf(a) === day))
+    .map(a => ({ a, next: want.get(a.docId) || null }))
+    .filter(({ a, next }) => {
+      if(!next){ orderChanged = true; return true; }
+      if(queueNo(a) !== next.order || appSession(a) !== next.session || dayOf(a) !== day || queueNo(a) === null) orderChanged = true;
+      return queueNo(a) !== next.order || a.interviewSession !== next.session
+          || a.interviewTime !== next.time || a.interviewDate !== day;
+    });
   if(!changes.length){ renderQueueBoard(); return; }
 
-  queueSortables.forEach(s => s.option("disabled", true));
+  queueSortables.forEach(x => x.option("disabled", true));
   setStatus($("queue-status"), "ກຳລັງບັນທຶກຄິວ...");
   try {
     for(let i = 0; i < changes.length; i += 400){
       const batch = writeBatch(db);
       changes.slice(i, i + 400).forEach(({ a, next }) => {
         batch.update(doc(db, APPLICATIONS_COLLECTION, a.docId), next
-          ? { interviewOrder: next.order, interviewSession: next.session, interviewTime: next.time }
-          : { interviewOrder: deleteField(), interviewSession: deleteField(),
-              interviewTime: deleteField(), interviewTimeManual: deleteField() });
+          ? { interviewOrder: next.order, interviewSession: next.session, interviewTime: next.time, interviewDate: day }
+          : { interviewOrder: deleteField(), interviewSession: deleteField(), interviewDate: deleteField(),
+              interviewTime: deleteField(), interviewTimeManual: deleteField(), interviewMode: deleteField() });
       });
       await batch.commit();
     }
     changes.forEach(({ a, next }) => {
-      if(next){ a.interviewOrder = next.order; a.interviewSession = next.session; a.interviewTime = next.time; }
-      else { delete a.interviewOrder; delete a.interviewSession; delete a.interviewTime; delete a.interviewTimeManual; }
+      if(next){ a.interviewOrder = next.order; a.interviewSession = next.session; a.interviewTime = next.time; a.interviewDate = day; }
+      else { delete a.interviewOrder; delete a.interviewSession; delete a.interviewTime; delete a.interviewTimeManual; delete a.interviewDate; delete a.interviewMode; }
     });
     if(orderChanged && !silent){
       const nameOf = id => applications.find(x => x.docId === id)?.name || id;
       const fmtList = (ids, times) => ids.slice(0, 12).map((id, i) => `${times[i]} ${nameOf(id)}`).join(", ") + (ids.length > 12 ? " ..." : "");
       logAction("queue_update",
-        `ຈັດຄິວສຳພາດໃໝ່ — ເຊົ້າ ${state.am.length} ຄົນ: ${fmtList(state.am, amTimes) || "-"} | ບ່າຍ ${state.pm.length} ຄົນ: ${fmtList(state.pm, pmTimes) || "-"}`,
-        { targetType: "queue", details: {
+        `ຈັດຄິວວັນ ${dayLabel(day, true)} — ເຊົ້າ ${state.am.length} ຄົນ: ${fmtList(state.am, amTimes) || "-"} | ບ່າຍ ${state.pm.length} ຄົນ: ${fmtList(state.pm, pmTimes) || "-"}`,
+        { targetType: "queue", targetId: day, details: {
+            day,
             am: state.am.map((id, i) => `${amTimes[i]} ${nameOf(id)}`).slice(0, 100),
             pm: state.pm.map((id, i) => `${pmTimes[i]} ${nameOf(id)}`).slice(0, 100) } });
     }
     setStatus($("queue-status"),
-      `ບັນທຶກຄິວແລ້ວ (ເຊົ້າ ${state.am.length} · ບ່າຍ ${state.pm.length} ຄົນ) — ໜ້າຜູ້ສຳພາດອັບເດດທັນທີ`, "ok");
+      `ບັນທຶກຄິວວັນ ${dayLabel(day)} ແລ້ວ (ເຊົ້າ ${state.am.length} · ບ່າຍ ${state.pm.length} ຄົນ) — ໜ້າຜູ້ສຳພາດອັບເດດທັນທີ`, "ok");
   } catch (err){
     console.error(err);
     setStatus($("queue-status"), "ບັນທຶກຄິວບໍ່ສຳເລັດ: " + err.message, "err");
   } finally {
-    queueSortables.forEach(s => s.option("disabled", false));
+    queueSortables.forEach(x => x.option("disabled", false));
     renderQueueBoard();
     renderApplications();
   }
 }
+
+/* ---------- ວັນສຳພາດ: ເພີ່ມ / ສະຫຼັບ / ລຶບ ---------- */
+$("queue-add-day").addEventListener("click", async () => {
+  const res = await Swal.fire({
+    title: "ເພີ່ມວັນສຳພາດ",
+    input: "date",
+    inputValue: todayKey(),
+    inputValidator: v => !isDayKey(v) ? "ກະລຸນາເລືອກວັນທີ"
+      : (queueDays().includes(v) ? "ມີວັນນີ້ຢູ່ແລ້ວ" : undefined),
+    showCancelButton: true,
+    confirmButtonText: "ເພີ່ມ",
+    cancelButtonText: "ປິດ",
+    confirmButtonColor: "#4f46e5",
+    cancelButtonColor: "#94a3b8"
+  });
+  if(!res.isConfirmed) return;
+  const day = res.value;
+  /* ວັນໃໝ່ ເລີ່ມຈາກເວລາຂອງວັນທີ່ກຳລັງເບິ່ງຢູ່ */
+  const base = daySettings(queueDay);
+  const conf = { amStart: base.amStart, pmStart: base.pmStart, slotMinutes: base.slotMinutes };
+  try {
+    await setDoc(doc(db, SETTINGS_COLLECTION, "interviewQueue"), { days: { [day]: conf } }, { merge: true });
+    queueSettings.days = { ...(queueSettings.days || {}), [day]: conf };
+    queueDay = day;
+    logAction("queue_update", `ເພີ່ມວັນສຳພາດ ${dayLabel(day, true)}`, { targetType: "queue", targetId: day });
+    setStatus($("queue-status"), `ເພີ່ມວັນ ${dayLabel(day, true)} ແລ້ວ — ລາກຊື່ມາໃສ່ຄິວໄດ້ເລີຍ`, "ok");
+    renderQueueBoard();
+  } catch (err){
+    console.error(err);
+    setStatus($("queue-status"), "ເພີ່ມວັນບໍ່ສຳເລັດ: " + err.message, "err");
+  }
+});
+
+$("queue-day-tabs").addEventListener("click", async e => {
+  const del = e.target.closest("[data-queue-day-del]");
+  if(del){
+    const day = del.dataset.queueDayDel;
+    const people = activeApps().filter(a => queueNo(a) !== null && dayOf(a) === day);
+    const res = await Swal.fire({
+      icon: "warning",
+      title: `ລຶບວັນ ${dayLabel(day, true)}?`,
+      html: people.length
+        ? `ມີ <b>${people.length} ຄົນ</b> ໃນຄິວວັນນີ້ — ຈະຖືກຍ້າຍກັບໄປ "ຍັງບໍ່ໄດ້ຈັດຄິວ"`
+        : "ວັນນີ້ຍັງບໍ່ມີໃຜໃນຄິວ",
+      showCancelButton: true,
+      confirmButtonText: "ລຶບວັນນີ້",
+      cancelButtonText: "ປິດ",
+      confirmButtonColor: "#dc2626",
+      cancelButtonColor: "#94a3b8",
+      reverseButtons: true
+    });
+    if(!res.isConfirmed) return;
+    try {
+      if(people.length) await saveQueue({ am: [], pm: [] }, { silent: true, day });
+      await updateDoc(doc(db, SETTINGS_COLLECTION, "interviewQueue"), new FieldPath("days", day), deleteField());
+      if(queueSettings.days) delete queueSettings.days[day];
+      logAction("queue_update", `ລຶບວັນສຳພາດ ${dayLabel(day, true)} (${people.length} ຄົນກັບໄປຍັງບໍ່ໄດ້ຈັດຄິວ)`,
+        { targetType: "queue", targetId: day });
+      queueDay = "";
+      renderQueueBoard();
+    } catch (err){
+      console.error(err);
+      setStatus($("queue-status"), "ລຶບວັນບໍ່ສຳເລັດ: " + err.message, "err");
+    }
+    return;
+  }
+  const btn = e.target.closest("[data-queue-day]");
+  if(!btn) return;
+  queueDay = btn.dataset.queueDay;
+  renderQueueBoard();
+});
 
 /* ກຳນົດເວລາເອງ (ສຳລັບຄົນທີ່ເວລາບໍ່ຕາມຄິວປົກກະຕິ) */
 async function editQueueTime(id){
@@ -1673,7 +1842,7 @@ async function editQueueTime(id){
   const res = await Swal.fire({
     title: "ກຳນົດເວລາສຳພາດ",
     html: `<b>${escapeHtml(a.name || "")}</b><br><span style="color:#64748b;font-size:.9em">
-      ${SESSION_LABEL[appSession(a)]} · ຕອນນີ້ ${escapeHtml(a.interviewTime || "-")}${a.interviewTimeManual ? " (ກຳນົດເອງ)" : " (ອັດຕະໂນມັດ)"}<br>
+      ${escapeHtml(dayLabel(dayOf(a), true))} · ${SESSION_LABEL[appSession(a)]} · ຕອນນີ້ ${escapeHtml(a.interviewTime || "-")}${a.interviewTimeManual ? " (ກຳນົດເອງ)" : " (ອັດຕະໂນມັດ)"}<br>
       ຄົນຖັດໄປໃນພາກດຽວກັນຈະເລື່ອນເວລາຕໍ່ຈາກເວລານີ້</span>`,
     input: "time",
     inputValue: a.interviewTime || "",
@@ -1696,7 +1865,7 @@ async function editQueueTime(id){
     if(manualTime){ a.interviewTimeManual = true; a.interviewTime = manualTime; }
     else delete a.interviewTimeManual;
     logAction("queue_update", manualTime
-        ? `ກຳນົດເວລາສຳພາດຂອງ ${a.name || ""} ເປັນ ${manualTime}`
+        ? `ກຳນົດເວລາສຳພາດຂອງ ${a.name || ""} ເປັນ ${manualTime} (${dayLabel(dayOf(a), true)})`
         : `ໃຫ້ ${a.name || ""} ກັບໄປໃຊ້ເວລາອັດຕະໂນມັດ`,
       { targetType: "application", targetId: id, targetLabel: a.name || "" });
     await saveQueue(currentQueueState(), { silent: true });   // ຄຳນວນເວລາຄົນຖັດໄປໃໝ່
@@ -1706,19 +1875,23 @@ async function editQueueTime(id){
   }
 }
 
-/* ປ່ຽນເວລາເລີ່ມ / ນາທີຕໍ່ຄົນ → ບັນທຶກ ແລ້ວຄຳນວນເວລາທຸກຄົນໃໝ່ */
+/* ປ່ຽນເວລາເລີ່ມ / ນາທີຕໍ່ຄົນ ຂອງວັນທີ່ເລືອກ → ບັນທຶກ ແລ້ວຄຳນວນເວລາທຸກຄົນໃນວັນນັ້ນໃໝ່ */
 async function saveQueueSettings(){
-  const amStart = $("queue-am-start").value || QUEUE_SETTINGS_DEFAULT.amStart;
-  const pmStart = $("queue-pm-start").value || QUEUE_SETTINGS_DEFAULT.pmStart;
+  if(!isDayKey(queueDay)) return;
+  const cur = daySettings(queueDay);
+  const amStart = $("queue-am-start").value || cur.amStart;
+  const pmStart = $("queue-pm-start").value || cur.pmStart;
   const slotMinutes = Math.min(240, Math.max(5, Math.round(Number($("queue-slot").value) || 20)));
   $("queue-slot").value = slotMinutes;
-  if(amStart === queueSettings.amStart && pmStart === queueSettings.pmStart && slotMinutes === queueSettings.slotMinutes) return;
-  queueSettings = { amStart, pmStart, slotMinutes };
+  if(amStart === cur.amStart && pmStart === cur.pmStart && slotMinutes === Number(cur.slotMinutes)) return;
+  const conf = { amStart, pmStart, slotMinutes };
+  const day = queueDay;
   try {
-    await setDoc(doc(db, SETTINGS_COLLECTION, "interviewQueue"), queueSettings, { merge: true });
-    logAction("queue_update", `ຕັ້ງເວລາຄິວ: ເຊົ້າເລີ່ມ ${amStart} · ບ່າຍເລີ່ມ ${pmStart} · ຄົນລະ ${slotMinutes} ນາທີ`,
+    await setDoc(doc(db, SETTINGS_COLLECTION, "interviewQueue"), { days: { [day]: conf } }, { merge: true });
+    queueSettings.days = { ...(queueSettings.days || {}), [day]: conf };
+    logAction("queue_update", `ຕັ້ງເວລາຄິວວັນ ${dayLabel(day, true)}: ເຊົ້າເລີ່ມ ${amStart} · ບ່າຍເລີ່ມ ${pmStart} · ຄົນລະ ${slotMinutes} ນາທີ`,
       { targetType: "settings", targetId: "interviewQueue" });
-    await saveQueue(currentQueueState(), { silent: true });
+    await saveQueue(currentQueueState(), { silent: true, day });
   } catch (err){
     console.error(err);
     setStatus($("queue-status"), "ບັນທຶກການຕັ້ງເວລາບໍ່ສຳເລັດ: " + err.message, "err");
@@ -1728,7 +1901,7 @@ async function saveQueueSettings(){
   $(id).addEventListener("change", saveQueueSettings));
 
 /* ປຸ່ມ + (ເພີ່ມທ້າຍພາກເຊົ້າ) / ✕ (ເອົາອອກ) / 🕘 (ກຳນົດເວລາ) / ສຳພາດແລ້ວ */
-$("tab-queue").addEventListener("click", e => {
+$("tab-queue").addEventListener("click", async e => {
   const btn = e.target.closest("[data-queue-act]");
   if(!btn) return;
   const id = btn.closest(".queue-item")?.dataset.docid;
@@ -1736,12 +1909,53 @@ $("tab-queue").addEventListener("click", e => {
   const act = btn.dataset.queueAct;
   if(act === "done"){ toggleInterviewed(id, btn); return; }
   if(act === "time"){ editQueueTime(id); return; }
+  if(act === "mode"){ toggleInterviewMode(id, btn); return; }
+  /* ຢືນຢັນກ່ອນເອົາອອກຈາກຄິວ (ກັນກົດຜິດ) */
+  if(act === "remove"){
+    const a = applications.find(x => x.docId === id);
+    const res = await Swal.fire({
+      icon: "warning",
+      title: "ເອົາອອກຈາກຄິວ?",
+      html: `<b>${escapeHtml(a?.name || "")}</b><br><span style="color:#64748b;font-size:.9em">
+        ${escapeHtml(dayLabel(a ? dayOf(a) : queueDay))} · ຄິວທີ ${queueNo(a) ?? "-"}${a?.interviewTime ? " · 🕘 " + escapeHtml(a.interviewTime) : ""}<br>
+        ຈະກັບໄປຢູ່ "ຍັງບໍ່ໄດ້ຈັດຄິວ" ແລະ ຄົນຖັດໄປຈະເລື່ອນເວລາຂຶ້ນມາ</span>`,
+      showCancelButton: true,
+      confirmButtonText: "ເອົາອອກຈາກຄິວ",
+      cancelButtonText: "ປິດ",
+      confirmButtonColor: "#dc2626",
+      cancelButtonColor: "#94a3b8",
+      reverseButtons: true,
+      focusCancel: true
+    });
+    if(!res.isConfirmed) return;
+  }
   const st = currentQueueState();
   st.am = st.am.filter(x => x !== id);
   st.pm = st.pm.filter(x => x !== id);
   if(act === "add") st.am.push(id);
   saveQueue(st);
 });
+
+/* ສຳພາດ Online / ຕົວຈິງ — applications/{id}.interviewMode = "online" (ບໍ່ມີ = ຕົວຈິງ) */
+async function toggleInterviewMode(id, btn){
+  const a = applications.find(x => x.docId === id);
+  if(!a) return;
+  const toOnline = a.interviewMode !== "online";
+  btn.disabled = true;
+  try {
+    await updateDoc(doc(db, APPLICATIONS_COLLECTION, id), { interviewMode: toOnline ? "online" : deleteField() });
+    if(toOnline) a.interviewMode = "online"; else delete a.interviewMode;
+    logAction("queue_update", `${a.name || ""}: ສຳພາດ${toOnline ? " Online" : "ຕົວຈິງ"}`,
+      { targetType: "application", targetId: id, targetLabel: a.name || "" });
+    setStatus($("queue-status"), `${a.name || ""} — ສຳພາດ${toOnline ? " Online" : "ຕົວຈິງ"}`, "ok");
+    renderQueueBoard();
+    renderApplications();
+  } catch (err){
+    console.error(err);
+    setStatus($("queue-status"), "ບັນທຶກບໍ່ສຳເລັດ: " + err.message, "err");
+    btn.disabled = false;
+  }
+}
 
 /* ໝາຍ / ຍົກເລີກ "ສຳພາດແລ້ວ" — ຈື່ສະຖານະເດີມໄວ້ໃນ statusBeforeInterview ເພື່ອກັບຄືນໄດ້ */
 async function toggleInterviewed(id, btn){
@@ -1770,11 +1984,178 @@ async function toggleInterviewed(id, btn){
   }
 }
 
+/* ==========================================================================
+   Export ຕາຕະລາງລຳດັບສຳພາດ → PDF (ຜ່ານກ່ອງພິມຂອງ browser → "Save as PDF")
+   ໃຊ້ວິທີພິມ HTML ເພື່ອໃຫ້ຕົວໜັງສືລາວສະແດງຖືກຕ້ອງ
+   ========================================================================== */
+const PDF_FILE_NAME = "ຕາຕະລາງລຳດັບສຳພາດພະນັກງານ ສິນຊັບເມືອງເໜືອ";
+
+async function exportQueuePdf(){
+  const days = queueDays().filter(d => dayQueue(d).am.length + dayQueue(d).pm.length > 0);
+  if(!days.length){
+    Swal.fire({ icon: "info", title: "ຍັງບໍ່ມີຄິວສຳພາດ", text: "ຈັດຄິວກ່ອນ ແລ້ວຈຶ່ງ Export", confirmButtonColor: "#4f46e5" });
+    return;
+  }
+  let pick = days;
+  if(days.length > 1 && days.includes(queueDay)){
+    const res = await Swal.fire({
+      icon: "question",
+      title: "Export ຕາຕະລາງສຳພາດ",
+      html: `ມີຄິວ <b>${days.length} ວັນ</b>: ${days.map(d => escapeHtml(dayLabel(d))).join(", ")}`,
+      showDenyButton: true,
+      showCancelButton: true,
+      confirmButtonText: `ທຸກວັນ (${days.length} ວັນ)`,
+      denyButtonText: `ສະເພາະ ${dayLabel(queueDay)}`,
+      cancelButtonText: "ປິດ",
+      confirmButtonColor: "#4f46e5",
+      denyButtonColor: "#7c3aed",
+      cancelButtonColor: "#94a3b8"
+    });
+    if(res.isDismissed) return;
+    if(res.isDenied) pick = [queueDay];
+  }
+
+  const now = new Date();
+  const total = pick.reduce((n, d) => n + dayQueue(d).am.length + dayQueue(d).pm.length, 0);
+  /* ເບີໂທແບບປິດບາງສ່ວນ: 020 xxxx-1234 (ສະແດງສະເພາະ 4 ຕົວທ້າຍ) */
+  const maskPhone = p => {
+    let d = String(p || "").replace(/\D/g, "");
+    if(!d) return "-";
+    if(d.startsWith("856")) d = "0" + d.slice(3);
+    else if(/^[23]0\d{8}$/.test(d)) d = "0" + d;   // ເບີມືຖືລາວທີ່ພິມບໍ່ມີ 0 ນຳໜ້າ (20xxxxxxxx)
+    const last4 = d.slice(-4);
+    return d.length >= 8 ? `${d.slice(0, 3)} xxxx-${last4}` : `xxxx-${last4}`;
+  };
+  const logoUrl = new URL("SSMI LOGO FINAL3.png", location.href).href;
+  const rowsHtml = (list, times, startNo) => list.map((a, i) => `
+    <tr>
+      <td class="c">${startNo + i}</td>
+      <td class="c t">${escapeHtml(times[i])}</td>
+      <td><b>${escapeHtml(a.name || "-")}</b></td>
+      <td>${escapeHtml(a.position || "-")}</td>
+      <td>${escapeHtml(appBranchLabel(a))}</td>
+      <td class="c ph">${escapeHtml(maskPhone(a.phone))}</td>
+      <td class="note">${a.interviewMode === "online" ? "Online" : ""}</td>
+    </tr>`).join("");
+  /* ພາກ (ເຊົ້າ/ບ່າຍ) = ຫົວຂໍ້ + ຕາຕະລາງ ຢູ່ກ້ອນດຽວກັນ (ບໍ່ໃຫ້ຫົວຂໍ້ຄ້າງຢູ່ທ້າຍໜ້າ)
+     ແຖວບົນສຸດຂອງ thead ບອກວັນ + ພາກ → ຖ້າຕາຕະລາງຍາວຂ້າມໜ້າ ຈະພິມຊ້ຳທຸກໜ້າ */
+  const sessionHtml = (dayText, label, list, times, startNo, slot, dayHeadHtml = "") => !list.length ? "" : `
+    <div class="keep">
+    ${dayHeadHtml}
+    <h3>${label} <span>· ${list.length} ຄົນ · ${times[0]}–${toHHMM(toMin(times[times.length - 1]) + slot)}</span></h3>
+    <table>
+      <colgroup>
+        <col style="width:5%"><col style="width:6%"><col style="width:25%"><col style="width:29%">
+        <col style="width:20%"><col style="width:9%"><col style="width:6%">
+      </colgroup>
+      <thead>
+      <tr class="ctx"><th colspan="7">${escapeHtml(dayText)} · ${label}</th></tr>
+      <tr>
+        <th class="c">ລຳດັບ</th><th class="c">ເວລາ</th>
+        <th>ຊື່ ແລະ ນາມສະກຸນ</th><th>ຕຳແໜ່ງ</th><th>ສາຂາ</th>
+        <th class="c">ເບີໂທ</th><th>ໝາຍເຫດ</th>
+      </tr></thead>
+      <tbody>${rowsHtml(list, times, startNo)}</tbody>
+    </table>
+    </div>`;
+  const daysHtml = pick.map(d => {
+    const { am, pm, s, amTimes, pmTimes } = dayQueue(d);
+    const slot = Math.max(5, Number(s.slotMinutes) || 20);
+    const dayText = `ວັນ${dayLabel(d)}`;
+    /* ຫົວຂໍ້ວັນ ຕິດໄປກັບພາກທຳອິດຂອງວັນນັ້ນ */
+    const dayHead = `<h2>${escapeHtml(dayText)} <span>· ທັງໝົດ ${am.length + pm.length} ຄົນ · ຄົນລະ ${slot} ນາທີ</span></h2>`;
+    return `<section class="day">
+      ${sessionHtml(dayText, "ພາກເຊົ້າ", am, amTimes, 1, slot, am.length ? dayHead : "")}
+      ${sessionHtml(dayText, "ພາກບ່າຍ", pm, pmTimes, am.length + 1, slot, am.length ? "" : dayHead)}
+    </section>`;
+  }).join("");
+
+  const html = `<!doctype html><html lang="lo"><head><meta charset="utf-8">
+<title>${escapeHtml(PDF_FILE_NAME)}</title>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Lao:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+  @page{ size: A4 landscape; margin: 12mm; }
+  *{ box-sizing: border-box; }
+  body{ font-family: "Noto Sans Lao", sans-serif; color: #0f172a; margin: 0; font-size: 10pt; }
+  header{ display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 2px solid #4f46e5; padding-bottom: 6px; margin-bottom: 10px; }
+  header h1{ margin: 0; font-size: 17pt; }
+  .brand{ display: flex; align-items: center; gap: 12px; }
+  .logo{ height: 52px; width: auto; object-fit: contain; }
+  header p{ margin: 0; color: #475569; font-size: 9.5pt; text-align: right; }
+  .day{ margin-bottom: 16px; }
+  /* ຫົວຂໍ້ + ຕາຕະລາງ ຢູ່ໜ້າດຽວກັນ (ຖ້າຕາຕະລາງບໍ່ຍາວເກີນ 1 ໜ້າ) */
+  .keep{ break-inside: avoid; page-break-inside: avoid; }
+  h2, h3{ break-after: avoid; page-break-after: avoid; }
+  thead{ display: table-header-group; }
+  /* ແຖວບອກວັນ/ພາກ ໃນ thead — ເຊື່ອງໃນໜ້າທຳອິດບໍ່ໄດ້ ຈຶ່ງເຮັດໃຫ້ນ້ອຍ ແລະ ຈາງ */
+  tr.ctx th{ background: #fff; color: #64748b; font-size: 8pt; font-weight: 600; border: 0; border-bottom: 1px solid #cbd5e1; padding: 0 0 2px; text-align: right; }
+  .day + .day{ border-top: 1px dashed #94a3b8; padding-top: 10px; }
+  h2{ font-size: 13.5pt; margin: 6px 0; color: #312e81; }
+  h3{ font-size: 11.5pt; margin: 8px 0 4px; }
+  h2 span, h3 span{ font-weight: 400; color: #64748b; font-size: 10pt; }
+  /* table-layout: fixed + colgroup → ທຸກຕາຕະລາງມີຄວາມກວ້າງຖັນເທົ່າກັນ ເສັ້ນຈຶ່ງກົງກັນ */
+  table{ width: 100%; border-collapse: collapse; table-layout: fixed; page-break-inside: auto; }
+  /* 1 ຄົນ = 1 ແຖວ: ບໍ່ຂຶ້ນແຖວໃໝ່ — ຂໍ້ຄວາມຍາວເກີນຈະຖືກຕັດເປັນ … */
+  th, td{ white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  td.ph{ font-variant-numeric: tabular-nums; font-size: 9pt; }
+  td.note{ font-weight: 700; color: #4f46e5; text-align: center; }
+  tr{ page-break-inside: avoid; }
+  th, td{ border: 1px solid #cbd5e1; padding: 3px 5px; vertical-align: middle; line-height: 1.5; }
+  th{ background: #eef2ff; font-size: 9pt; text-align: left; }
+  td.c, th.c{ text-align: center; }
+  td.t{ font-variant-numeric: tabular-nums; font-weight: 700; }
+  footer{ margin-top: 10px; color: #64748b; font-size: 8.5pt; }
+  @media screen{ body{ padding: 16px; } }
+</style></head><body>
+<header>
+  <div class="brand">
+    <img src="${logoUrl}" alt="SSMI" class="logo">
+    <div><h1>ວາລະການສຳພາດພະນັກງານ</h1><div>SSMI — ສິນຊັບເມືອງເໜືອ</div></div>
+  </div>
+  <p>${pick.length} ວັນ · ທັງໝົດ ${total} ຄົນ<br>ພິມເມື່ອ ${laoDate(now)} ${laoTime(now)}</p>
+</header>
+${daysHtml}
+<footer>ວາລະຂ້າງເທິງແມ່ນວາລະເວລາໂດຍປະມານ ອາດປ່ຽນແປງໄດ້ຕາມສະຖານະການ · ໃຫ້ທຸກທ່ານກະກຽມຄວາມພ້ອມ ພະນັກງານ HR ຈະຕິດຕໍ່ຫາເມື່ອໃກ້ຈະເຖິງວັນສຳພາດ · ຂໍໃຫ້ທຸກທ່ານໂຊກດີ.</footer>
+</body></html>`;
+
+  /* ພິມຜ່ານ iframe ທີ່ເຊື່ອງໄວ້ (ບໍ່ຖືກ browser ບລັອກເປັນ popup) */
+  document.getElementById("queue-print-frame")?.remove();
+  const frame = document.createElement("iframe");
+  frame.id = "queue-print-frame";
+  frame.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden";
+  document.body.appendChild(frame);
+  let printed = false;
+  const doPrint = () => {
+    if(printed) return;
+    printed = true;
+    /* ຊື່ໄຟລ໌ PDF ມາຈາກ title — ບາງ browser ໃຊ້ title ຂອງໜ້າຫຼັກ ຈຶ່ງປ່ຽນຊົ່ວຄາວ ແລ້ວຄືນຫຼັງພິມ */
+    const oldTitle = document.title;
+    document.title = PDF_FILE_NAME;
+    const restore = () => { document.title = oldTitle; };
+    try {
+      frame.contentWindow.addEventListener("afterprint", restore, { once: true });
+      frame.contentWindow.focus();
+      frame.contentWindow.print();
+    } catch (err){ console.error(err); }
+    setTimeout(restore, 1500);   // print() ບາງ browser ບໍ່ລໍຖ້າ / ບໍ່ເກີດ afterprint
+  };
+  frame.onload = () => {
+    const fontsReady = frame.contentDocument?.fonts?.ready || Promise.resolve();
+    Promise.race([fontsReady, new Promise(r => setTimeout(r, 2500))]).then(doPrint);
+  };
+  const fdoc = frame.contentDocument;
+  fdoc.open(); fdoc.write(html); fdoc.close();
+  setTimeout(doPrint, 4000);   // ສຳຮອງ ຖ້າ onload ບໍ່ເກີດ
+  logAction("queue_export", `Export ຕາຕະລາງສຳພາດ ${pick.map(dayLabel).join(", ")} (${total} ຄົນ)`,
+    { targetType: "queue", details: { days: pick, total } });
+}
+$("queue-export-btn").addEventListener("click", exportQueuePdf);
+
 $("queue-clear-btn").addEventListener("click", () => {
   const st = currentQueueState();
   const n = st.am.length + st.pm.length;
   if(!n) return;
-  if(!confirm(`ລ້າງຄິວສຳພາດທັງໝົດ ${n} ຄົນ? (ເວລາທີ່ກຳນົດເອງຈະຖືກລຶບນຳ)`)) return;
+  if(!confirm(`ລ້າງຄິວຂອງວັນ ${dayLabel(queueDay, true)} ທັງໝົດ ${n} ຄົນ? (ວັນອື່ນບໍ່ກະທົບ)`)) return;
   saveQueue({ am: [], pm: [] });
 });
 
@@ -1860,7 +2241,7 @@ function filteredAuditRows(){
 function formatAuditTime(r){
   const t = auditTime(r);
   if(!t) return "ກຳລັງບັນທຶກ...";
-  return t.toLocaleString("lo-LA", { dateStyle: "medium", timeStyle: "medium" });
+  return `${laoDate(t)} ${laoTime(t, true)}`;
 }
 
 function renderAuditLogs(){

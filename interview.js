@@ -316,7 +316,9 @@ const queueNo = a => (Number.isFinite(a.interviewOrder) && a.interviewOrder > 0)
 const submittedMs = a => a.submittedAt?.toMillis?.() || 0;
 function byQueue(x, y){
   const qx = queueNo(x), qy = queueNo(y);
-  if(qx !== null && qy !== null) return (qx - qy) || (submittedMs(x) - submittedMs(y));
+  /* ເລກຄິວນັບໃໝ່ທຸກວັນ → ຮຽງຕາມວັນກ່ອນ */
+  if(qx !== null && qy !== null) return String(x.interviewDate || "").localeCompare(String(y.interviewDate || ""))
+    || (qx - qy) || (submittedMs(x) - submittedMs(y));
   if(qx !== null) return -1;
   if(qy !== null) return 1;
   return submittedMs(y) - submittedMs(x);
@@ -324,9 +326,63 @@ function byQueue(x, y){
 /* ພາກ + ເວລາສຳພາດ (admin ຈັດໃນແທັບ "ລຳດັບສຳພາດ") */
 const SESSION_SHORT = { am: "ເຊົ້າ", pm: "ບ່າຍ" };
 const queueTimeText = a => [a.interviewTime ? `🕘 ${a.interviewTime}` : "",
-  SESSION_SHORT[a.interviewSession] ? `ພາກ${SESSION_SHORT[a.interviewSession]}` : ""].filter(Boolean).join(" · ");
+  SESSION_SHORT[a.interviewSession] ? `ພາກ${SESSION_SHORT[a.interviewSession]}` : "",
+  a.interviewMode === "online" ? "💻 Online" : ""].filter(Boolean).join(" · ");
 const queueBadgeHtml = a => queueNo(a) !== null
-  ? `<span class="queue-badge">ຄິວທີ ${queueNo(a)}${queueTimeText(a) ? ` · ${escapeHtml(queueTimeText(a))}` : ""}</span>` : "";
+  ? `<span class="queue-badge">${ivDayOf(a) !== ivDay ? `${escapeHtml(dayLabel(ivDayOf(a)))} · ` : ""}ຄິວທີ ${queueNo(a)}${queueTimeText(a) ? ` · ${escapeHtml(queueTimeText(a))}` : ""}</span>` : "";
+
+/* ---------- ວັນສຳພາດ (admin ແຍກຄິວແຕ່ລະວັນ) ---------- */
+let ivDay = "";   // ວັນທີ່ກຳລັງເບິ່ງ
+const todayKey = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
+const isDayKey = k => /^\d{4}-\d{2}-\d{2}$/.test(k || "");
+/* ວັນທີແບບລາວ: ວັນ DD/MM/YYYY (browser ສ່ວນຫຼາຍບໍ່ຮອງຮັບ locale lo-LA ຈຶ່ງຂຽນເອງ) */
+const LAO_WEEKDAYS = ["ອາທິດ", "ຈັນ", "ອັງຄານ", "ພຸດ", "ພະຫັດ", "ສຸກ", "ເສົາ"];
+const pad2 = n => String(n).padStart(2, "0");
+const laoDate = dt => `${pad2(dt.getDate())}/${pad2(dt.getMonth() + 1)}/${dt.getFullYear()}`;
+const laoTime = (dt, sec = false) => `${pad2(dt.getHours())}:${pad2(dt.getMinutes())}${sec ? ":" + pad2(dt.getSeconds()) : ""}`;
+function dayLabel(k){
+  if(!isDayKey(k)) return k || "-";
+  const [y, m, d] = k.split("-").map(Number);
+  const dt = new Date(y, m - 1, d);
+  return `${LAO_WEEKDAYS[dt.getDay()]} ${laoDate(dt)}`;
+}
+function ivDays(){
+  const set = new Set();
+  let legacy = false;
+  applications.forEach(a => {
+    if(queueNo(a) === null) return;
+    if(isDayKey(a.interviewDate)) set.add(a.interviewDate); else legacy = true;
+  });
+  if(legacy && !set.size) set.add(todayKey());
+  return [...set].sort();
+}
+function ivDayOf(a){
+  if(isDayKey(a.interviewDate)) return a.interviewDate;
+  return ivDays()[0] || todayKey();
+}
+/* ເລືອກວັນອັດຕະໂນມັດ: ມື້ນີ້ → ວັນທີ່ໃກ້ທີ່ສຸດຂ້າງໜ້າ → ວັນລ່າສຸດ */
+function pickIvDay(){
+  const days = ivDays();
+  if(days.includes(ivDay)) return;
+  const t = todayKey();
+  ivDay = days.includes(t) ? t : (days.find(d => d >= t) || days[days.length - 1] || "");
+}
+function renderIvDays(){
+  const box = $("iv-days");
+  if(!box) return;
+  const days = ivDays();
+  const show = days.length > 0 && !showAllApps && !$("apps-list").hidden;
+  box.hidden = !show;
+  if(!show) return;
+  box.innerHTML = `<span class="iv-days-label">📅 ວັນສຳພາດ:</span>` + days.map(d => {
+    const n = applications.filter(a => queueNo(a) !== null && ivDayOf(a) === d).length;
+    return `<button type="button" class="iv-day ${d === ivDay ? "is-active" : ""}" data-iv-day="${d}">
+      ${escapeHtml(dayLabel(d))}${d === todayKey() ? " (ມື້ນີ້)" : ""} <small>${n}</small></button>`;
+  }).join("");
+}
 
 /* ສະຖານະທີ່ຖືວ່າ "ສຳພາດແລ້ວ" — admin ກົດໃນແທັບ "ລຳດັບສຳພາດ" */
 const QUEUE_DONE = new Set(["interviewed", "accepted", "rejected"]);
@@ -334,7 +390,7 @@ const isQueueDone = a => QUEUE_DONE.has(a.status);
 
 /* ຄິວທັງໝົດ / ຄົນທີ່ກຳລັງສຳພາດ (ຄິວທຳອິດທີ່ຍັງບໍ່ສຳພາດ) / ຄົນຖັດໄປ */
 function queueState(){
-  const queued = applications.filter(a => queueNo(a) !== null).sort(byQueue);
+  const queued = applications.filter(a => queueNo(a) !== null && ivDayOf(a) === ivDay).sort(byQueue);
   const pending = queued.filter(a => !isQueueDone(a));
   return { queued, current: pending[0] || null, next: pending[1] || null,
            doneCount: queued.length - pending.length };
@@ -369,7 +425,7 @@ function renderQueueEnd(){
   box.hidden = !show;
   if(show){
     box.innerHTML = `<div class="queue-end-icon">🎉</div>
-      <b>ສຳພາດຄົບຕາມຄິວແລ້ວ</b>
+      <b>ສຳພາດຄົບຕາມຄິວຂອງວັນ ${escapeHtml(dayLabel(ivDay, true))} ແລ້ວ</b>
       <span>ທັງໝົດ ${queued.length} ຄົນ — ເບິ່ງສະຫຼຸບໄດ້ທີ່ແທັບ "ຜົນຄະແນນລວມ / ຈັດອັນດັບ"</span>`;
   }
 }
@@ -381,13 +437,13 @@ function renderQueueNow(){
   if(!queued.length || $("apps-list").hidden){ box.hidden = true; return; }
   box.hidden = false;
   if(!current){
-    box.innerHTML = `<div class="queue-now-main"><span class="queue-now-label">✓ ສຳພາດຄົບທຸກຄິວແລ້ວ</span>
+    box.innerHTML = `<div class="queue-now-main"><span class="queue-now-label">📅 ${escapeHtml(dayLabel(ivDay, true))} · ✓ ສຳພາດຄົບທຸກຄິວແລ້ວ</span>
       <span class="queue-now-sub">${queued.length} ຄົນ</span></div>`;
     return;
   }
   box.innerHTML = `
     <div class="queue-now-main">
-      <span class="queue-now-label">ຕອນນີ້ຮອດຄິວທີ ${queueNo(current)}${queueTimeText(current) ? ` · ${escapeHtml(queueTimeText(current))}` : ""}</span>
+      <span class="queue-now-label">📅 ${escapeHtml(dayLabel(ivDay, true))} · ຕອນນີ້ຮອດຄິວທີ ${queueNo(current)}${queueTimeText(current) ? ` · ${escapeHtml(queueTimeText(current))}` : ""}</span>
       <b class="queue-now-name">${escapeHtml(current.name || "-")}</b>
       <span class="queue-now-sub">${escapeHtml(current.position || "-")} · ${escapeHtml(appBranchLabel(current))}</span>
       <span class="queue-now-cond">${condBadgeHtml(current)}</span>
@@ -401,13 +457,14 @@ function renderQueueNow(){
 
 function formatDate(ts){
   if(!ts?.toDate) return "-";
-  return ts.toDate().toLocaleString("lo-LA", { dateStyle: "medium", timeStyle: "short" });
+  const dt = ts.toDate();
+  return `${laoDate(dt)} ${laoTime(dt)}`;
 }
 
 function filteredApplications(){
   const q = appFilters.q.trim().toLowerCase();
   return applications.filter(a => {
-    if(!showAllApps && queueNo(a) === null) return false;   // ໂໝດປົກກະຕິ: ສະເພາະຄິວ
+    if(!showAllApps && (queueNo(a) === null || ivDayOf(a) !== ivDay)) return false;   // ໂໝດປົກກະຕິ: ສະເພາະຄິວຂອງວັນທີ່ເລືອກ
     if(appFilters.branch && appBranchKey(a) !== appFilters.branch) return false;
     if(appFilters.dept && (a.department || "") !== appFilters.dept) return false;
     if(appFilters.position && (a.position || "") !== appFilters.position) return false;
@@ -503,7 +560,10 @@ function renderApplications({ flashMoves = false } = {}){
   const listEl = $("apps-list");
   const list = filteredApplications();
 
-  const baseCount = showAllApps ? applications.length : applications.filter(a => queueNo(a) !== null).length;
+  pickIvDay();
+  renderIvDays();
+  const baseCount = showAllApps ? applications.length
+    : applications.filter(a => queueNo(a) !== null && ivDayOf(a) === ivDay).length;
   $("apps-filter-summary").textContent = baseCount
     ? (showAllApps ? `ສະແດງ ${list.length} ຈາກທັງໝົດ ${baseCount} ໃບສະໝັກ`
                    : `ຄິວສຳພາດ: ສະແດງ ${list.length} ຈາກ ${baseCount} ຄົນ`)
@@ -1051,6 +1111,7 @@ document.querySelectorAll(".view-tab").forEach(tab => {
     $("scores-panel").hidden = showApps;
     renderQueueNow();
     renderQueueEnd();
+    renderIvDays();
     if(!showApps){
       renderScoreboard();
       /* ຈັດອັນດັບຕ້ອງໃຊ້ທຸກຄົນທີ່ຖືກໃຫ້ຄະແນນ → ດຶງທັງໝົດ (ເທື່ອດຽວ) */
@@ -1149,6 +1210,15 @@ document.addEventListener("click", e => {
   document.querySelectorAll("#apps-list details.app-message[open]:not(.eval-block)").forEach(d => {
     if(!d.contains(e.target)) d.open = false;
   });
+});
+
+/* ເລືອກວັນສຳພາດ */
+$("iv-days").addEventListener("click", e => {
+  const b = e.target.closest("[data-iv-day]");
+  if(!b) return;
+  ivDay = b.dataset.ivDay;
+  renderApplications();
+  window.scrollTo({ top: $("iv-days").offsetTop - 80, behavior: "smooth" });
 });
 
 /* ປຸ່ມ "ໄປທີ່ບັດ" ໃນປ້າຍຄິວ */
