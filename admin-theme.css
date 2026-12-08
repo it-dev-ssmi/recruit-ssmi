@@ -546,6 +546,26 @@
   .audit-table td::before{ content: attr(data-label) ": "; color: var(--text-3); font-size: 0.75rem; font-weight: 600; }
 }
 
+/* หน้า interview: ชื่อผู้สัมภาษณ์ (แก้ไม่ได้) / แท็บ+ปุ่มแถวเดียว / สัมภาษณ์ครบคิว */
+.me-name{ margin: 6px 0 0; font-size: 0.95rem; color: var(--text-1); }
+.me-name-note{ display: block; margin-top: 2px; font-size: 0.78rem; color: var(--text-3); }
+.view-bar{
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: 10px 16px; margin: 8px 0 18px;
+}
+.view-bar .view-tabs{ margin: 0; }
+.view-bar-actions{ display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.queue-end{
+  display: flex; flex-direction: column; align-items: center; gap: 6px;
+  margin: 18px 0 8px; padding: 26px 20px;
+  border: 2px dashed #86efac; border-radius: var(--radius-l);
+  background: #f0fdf4; color: #166534; text-align: center;
+}
+.queue-end[hidden]{ display: none; }
+.queue-end-icon{ font-size: 2rem; line-height: 1; }
+.queue-end b{ font-size: 1.15rem; }
+.queue-end span{ font-size: 0.88rem; color: #15803d; }
+
 /* ป้ายบอกรูปแบบคะแนนของแต่ละหัวข้อ (หน้า interview) */
 .eval-scale{
   display: inline-block; margin-left: 6px; padding: 1px 8px;
@@ -621,6 +641,40 @@ details.app-message[open]::details-content{ height: auto; }
 .cond-btn:disabled{ opacity: .6; cursor: default; }
 .queue-now-cond{ margin-top: 6px; }
 .queue-now-cond .cond-badge{ box-shadow: 0 1px 3px rgba(0,0,0,.15); }
+
+/* คิวแยก ภาคเช้า / ภาคบ่าย + เวลา */
+.queue-slot-setting{
+  display: inline-flex; align-items: center; gap: 8px;
+  margin: 0 0 12px; font-size: 0.85rem; font-weight: 600; color: var(--text-2, #334155);
+}
+.queue-slot-setting input{ width: 72px; }
+.queue-slot-setting input, .queue-session-head input{
+  padding: 6px 8px; border: 1px solid var(--border); border-radius: 8px;
+  font: inherit; font-size: 0.88rem; background: var(--surface); color: var(--text-1);
+}
+.queue-session{
+  border: 1px solid var(--border); border-radius: 14px;
+  padding: 10px; margin-bottom: 12px; background: var(--surface);
+}
+.queue-session--am{ border-color: #fde68a; background: linear-gradient(180deg, #fffbeb 0%, var(--surface) 80px); }
+.queue-session--pm{ border-color: #c7d2fe; background: linear-gradient(180deg, #eef2ff 0%, var(--surface) 80px); }
+.queue-session-head{
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px;
+  margin-bottom: 10px; font-size: 0.88rem; color: var(--text-1);
+}
+.queue-session-head b{ font-size: 0.98rem; }
+.queue-session-head label{ display: inline-flex; align-items: center; gap: 6px; color: var(--text-3); font-weight: 600; }
+.queue-session-count{ margin-left: auto; color: var(--text-3); font-size: 0.8rem; font-weight: 600; }
+.queue-drop{ position: relative; }
+.queue-drop .queue-empty{ position: absolute; inset: 0; margin: 0; }
+.queue-time{
+  padding: 3px 10px; border-radius: 999px;
+  border: 1px solid #c7d2fe; background: #eef2ff; color: #4338ca;
+  font: inherit; font-size: 0.78rem; font-weight: 700; cursor: pointer;
+  font-variant-numeric: tabular-nums;
+}
+.queue-time:hover{ background: #e0e7ff; }
+.queue-time.is-manual{ border-color: #fcd34d; background: #fef3c7; color: #b45309; }
 
 .queue-ghost{ opacity: .35; border-style: dashed; }
 .queue-chosen{ box-shadow: 0 8px 20px rgba(79,70,229,.25); }

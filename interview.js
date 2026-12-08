@@ -5,7 +5,7 @@
    ========================================================================== */
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.13.0/firebase-app.js";
 import {
-  getFirestore, collection, doc, getDoc, getDocs, setDoc, deleteDoc, query, orderBy, serverTimestamp, onSnapshot
+  getFirestore, collection, doc, getDoc, getDocs, setDoc, deleteDoc, query, orderBy, where, serverTimestamp, onSnapshot
 } from "https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore.js";
 import {
   getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged,
@@ -112,13 +112,13 @@ onAuthStateChanged(auth, async user => {
     $("viewer-role").textContent = role === "admin" ? "ຜູ້ດູແລລະບົບ" : "ຜູ້ສຳພາດ (ອ່ານຢ່າງດຽວ)";
 
     ME = { uid: user.uid, email: user.email || "", name: "" };
-    /* ຊື່ທີ່ຈະສະແດງ: ເອົາຈາກ staff doc ກ່ອນ → ຈາກທີ່ເຄີຍພິມໄວ້ → ສຸດທ້າຍໃຊ້ອີເມວ */
+    /* ຊື່ທີ່ຈະສະແດງ: ເອົາຈາກ staff doc (admin ຕັ້ງໃຫ້) — ຖ້າບໍ່ມີ ໃຊ້ສ່ວນໜ້າຂອງອີເມວ (ແກ້ໄຂເອງບໍ່ໄດ້) */
     try {
       const st = await getDoc(doc(db, STAFF_COLLECTION, user.uid));
       if(st.exists() && st.data().name) ME.name = st.data().name;
     } catch (err){ /* ອ່ານບໍ່ໄດ້ກໍ່ຂ້າມ */ }
-    if(!ME.name) ME.name = localStorage.getItem("ssmi-my-name") || "";
-    $("my-name").value = ME.name;
+    if(!ME.name) ME.name = (ME.email || "ຜູ້ສຳພາດ").split("@")[0];
+    $("my-name").textContent = ME.name;
     await loadCriteria();
     await loadApplications();
   } else {
@@ -242,19 +242,29 @@ function appBranchLabel(a){ return (a.branch || "").trim() || "ບໍ່ໄດ�
 let appsUnsub = null;
 const cardCache = new Map();   // docId -> <div class="app-card"> (ເກັບໄວ້ເພື່ອຮັກສາສິ່ງທີ່ກຳລັງກອກ)
 
+/* ໂຫຼດຂໍ້ມູນເທົ່າທີ່ຈຳເປັນ:
+   - ເລີ່ມຕົ້ນ ດຶງສະເພາະຄົນທີ່ຢູ່ໃນຄິວສຳພາດ (interviewOrder > 0)
+   - ກົດ "ສະແດງຜູ້ສະໝັກທັງໝົດ" ຫຼື ເປີດແທັບຜົນຄະແນນລວມ → ຈຶ່ງດຶງທັງໝົດ */
+let appsScope = "queue";      // "queue" | "all" — ຂໍ້ມູນທີ່ດຶງມາ
+let showAllApps = false;      // ສະແດງທຸກຄົນ ຫຼື ສະເພາະຄິວ
+let evaluationsStarted = false;
+
 function loadApplications(){
   if(appsUnsub) return Promise.resolve();
   const listEl = $("apps-list");
-  listEl.innerHTML = `<p class="admin-loading">ກຳລັງໂຫຼດໃບສະໝັກ...</p>`;
+  if(!cardCache.size) listEl.innerHTML = `<p class="admin-loading">ກຳລັງໂຫຼດໃບສະໝັກ...</p>`;
+  const q = appsScope === "all"
+    ? query(collection(db, APPLICATIONS_COLLECTION), orderBy("submittedAt", "desc"))
+    : query(collection(db, APPLICATIONS_COLLECTION), where("interviewOrder", ">", 0), orderBy("interviewOrder"));
   return new Promise(resolve => {
     let first = true;
-    appsUnsub = onSnapshot(
-      query(collection(db, APPLICATIONS_COLLECTION), orderBy("submittedAt", "desc")),
+    appsUnsub = onSnapshot(q,
       async snap => {
         /* ໃບສະໝັກທີ່ admin ຍົກເລີກແລ້ວ (archived) ບໍ່ສະແດງໃນໜ້ານີ້ */
         applications = snap.docs.map(d => ({ docId: d.id, ...d.data() })).filter(a => a.archived !== true);
         const initial = first;
-        if(first){ first = false; await loadEvaluations(); }
+        first = false;
+        if(!evaluationsStarted){ evaluationsStarted = true; await loadEvaluations(); }
         renderFilterOptions();
         renderApplications({ flashMoves: !initial });
         renderScoreboard();
@@ -273,7 +283,32 @@ function stopApplications(){
   if(appsUnsub){ appsUnsub(); appsUnsub = null; }
   cardCache.clear();
   applications = [];
+  appsScope = "queue";
+  showAllApps = false;
+  updateShowAllBtn();
 }
+
+/* ປ່ຽນຈາກ "ສະເພາະຄິວ" → "ທັງໝົດ" (ດຶງຂໍ້ມູນເພີ່ມເທື່ອດຽວ) */
+function ensureAllApplications(){
+  if(appsScope === "all") return Promise.resolve();
+  if(appsUnsub){ appsUnsub(); appsUnsub = null; }
+  appsScope = "all";
+  setStatus($("apps-status"), "ກຳລັງໂຫຼດໃບສະໝັກທັງໝົດ...");
+  return loadApplications().then(() => setStatus($("apps-status"), ""));
+}
+
+function updateShowAllBtn(){
+  const btn = $("show-all-btn");
+  if(btn) btn.textContent = showAllApps ? "📋 ສະແດງສະເພາະຄິວສຳພາດ" : "👥 ສະແດງຜູ້ສະໝັກທັງໝົດ";
+}
+
+$("show-all-btn").addEventListener("click", async () => {
+  showAllApps = !showAllApps;
+  updateShowAllBtn();
+  if(showAllApps) await ensureAllApplications();
+  renderFilterOptions();
+  renderApplications();
+});
 
 /* ລຳດັບສຳພາດ (interviewOrder) ທີ່ admin ຕັ້ງ — ຕົວເລກນ້ອຍ = ສຳພາດກ່ອນ
    ຄົນທີ່ຍັງບໍ່ໄດ້ຈັດຄິວ ຈະຢູ່ທ້າຍ (ລ່າສຸດກ່ອນ) */
@@ -286,7 +321,12 @@ function byQueue(x, y){
   if(qy !== null) return 1;
   return submittedMs(y) - submittedMs(x);
 }
-const queueBadgeHtml = a => queueNo(a) !== null ? `<span class="queue-badge">ຄິວທີ ${queueNo(a)}</span>` : "";
+/* ພາກ + ເວລາສຳພາດ (admin ຈັດໃນແທັບ "ລຳດັບສຳພາດ") */
+const SESSION_SHORT = { am: "ເຊົ້າ", pm: "ບ່າຍ" };
+const queueTimeText = a => [a.interviewTime ? `🕘 ${a.interviewTime}` : "",
+  SESSION_SHORT[a.interviewSession] ? `ພາກ${SESSION_SHORT[a.interviewSession]}` : ""].filter(Boolean).join(" · ");
+const queueBadgeHtml = a => queueNo(a) !== null
+  ? `<span class="queue-badge">ຄິວທີ ${queueNo(a)}${queueTimeText(a) ? ` · ${escapeHtml(queueTimeText(a))}` : ""}</span>` : "";
 
 /* ສະຖານະທີ່ຖືວ່າ "ສຳພາດແລ້ວ" — admin ກົດໃນແທັບ "ລຳດັບສຳພາດ" */
 const QUEUE_DONE = new Set(["interviewed", "accepted", "rejected"]);
@@ -320,6 +360,20 @@ const condKey = a => a.conditionsAccepted === true ? "yes" : a.conditionsAccepte
 const COND_LABEL = { yes: "✓ ຮັບເງື່ອນໄຂໄດ້", no: "✗ ຮັບເງື່ອນໄຂບໍ່ໄດ້", pending: "ຍັງບໍ່ໄດ້ໂທຢືນຢັນເງື່ອນໄຂ" };
 const condBadgeHtml = a => `<span class="cond-badge cond-badge--${condKey(a)}">${COND_LABEL[condKey(a)]}</span>`;
 
+/* ທ້າຍລາຍການ: ສຳພາດຄົບທຸກຄິວແລ້ວ */
+function renderQueueEnd(){
+  const box = $("queue-end");
+  if(!box) return;
+  const { queued, current } = queueState();
+  const show = queued.length > 0 && !current && !showAllApps && !$("apps-list").hidden;
+  box.hidden = !show;
+  if(show){
+    box.innerHTML = `<div class="queue-end-icon">🎉</div>
+      <b>ສຳພາດຄົບຕາມຄິວແລ້ວ</b>
+      <span>ທັງໝົດ ${queued.length} ຄົນ — ເບິ່ງສະຫຼຸບໄດ້ທີ່ແທັບ "ຜົນຄະແນນລວມ / ຈັດອັນດັບ"</span>`;
+  }
+}
+
 function renderQueueNow(){
   const box = $("queue-now");
   if(!box) return;
@@ -333,13 +387,13 @@ function renderQueueNow(){
   }
   box.innerHTML = `
     <div class="queue-now-main">
-      <span class="queue-now-label">ຕອນນີ້ຮອດຄິວທີ ${queueNo(current)}</span>
+      <span class="queue-now-label">ຕອນນີ້ຮອດຄິວທີ ${queueNo(current)}${queueTimeText(current) ? ` · ${escapeHtml(queueTimeText(current))}` : ""}</span>
       <b class="queue-now-name">${escapeHtml(current.name || "-")}</b>
       <span class="queue-now-sub">${escapeHtml(current.position || "-")} · ${escapeHtml(appBranchLabel(current))}</span>
       <span class="queue-now-cond">${condBadgeHtml(current)}</span>
     </div>
     <div class="queue-now-side">
-      ${next ? `<span>ຖັດໄປ: <b>${escapeHtml(next.name || "-")}</b> (ຄິວທີ ${queueNo(next)})</span>` : "<span>ຄົນສຸດທ້າຍຂອງຄິວ</span>"}
+      ${next ? `<span>ຖັດໄປ: <b>${escapeHtml(next.name || "-")}</b> (ຄິວທີ ${queueNo(next)}${next.interviewTime ? ` · 🕘 ${escapeHtml(next.interviewTime)}` : ""})</span>` : "<span>ຄົນສຸດທ້າຍຂອງຄິວ</span>"}
       <span>ສຳພາດແລ້ວ ${doneCount} / ${queued.length} ຄົນ</span>
       <button type="button" class="btn btn--ghost btn--sm" data-goto="${escapeHtml(current.docId)}">ໄປທີ່ບັດ ↓</button>
     </div>`;
@@ -353,6 +407,7 @@ function formatDate(ts){
 function filteredApplications(){
   const q = appFilters.q.trim().toLowerCase();
   return applications.filter(a => {
+    if(!showAllApps && queueNo(a) === null) return false;   // ໂໝດປົກກະຕິ: ສະເພາະຄິວ
     if(appFilters.branch && appBranchKey(a) !== appFilters.branch) return false;
     if(appFilters.dept && (a.department || "") !== appFilters.dept) return false;
     if(appFilters.position && (a.position || "") !== appFilters.position) return false;
@@ -448,13 +503,19 @@ function renderApplications({ flashMoves = false } = {}){
   const listEl = $("apps-list");
   const list = filteredApplications();
 
-  $("apps-filter-summary").textContent = applications.length
-    ? `ສະແດງ ${list.length} ຈາກທັງໝົດ ${applications.length} ໃບສະໝັກ`
+  const baseCount = showAllApps ? applications.length : applications.filter(a => queueNo(a) !== null).length;
+  $("apps-filter-summary").textContent = baseCount
+    ? (showAllApps ? `ສະແດງ ${list.length} ຈາກທັງໝົດ ${baseCount} ໃບສະໝັກ`
+                   : `ຄິວສຳພາດ: ສະແດງ ${list.length} ຈາກ ${baseCount} ຄົນ`)
     : "";
 
   renderQueueNow();
-  if(!applications.length){
-    listEl.innerHTML = `<div class="admin-empty"><p>ຍັງບໍ່ມີໃບສະໝັກເຂົ້າມາ</p></div>`;
+  renderQueueEnd();
+  if(!baseCount){
+    listEl.innerHTML = showAllApps
+      ? `<div class="admin-empty"><p>ຍັງບໍ່ມີໃບສະໝັກເຂົ້າມາ</p></div>`
+      : `<div class="admin-empty"><p>ຍັງບໍ່ມີຄິວສຳພາດ</p>
+          <p class="admin-empty-sub">admin ຍັງບໍ່ໄດ້ຈັດຄິວ — ກົດ "👥 ສະແດງຜູ້ສະໝັກທັງໝົດ" ເພື່ອເບິ່ງໃບສະໝັກທັງໝົດ</p></div>`;
     return;
   }
   if(!list.length){
@@ -989,7 +1050,12 @@ document.querySelectorAll(".view-tab").forEach(tab => {
     $("apps-list").hidden = !showApps;
     $("scores-panel").hidden = showApps;
     renderQueueNow();
-    if(!showApps) renderScoreboard();
+    renderQueueEnd();
+    if(!showApps){
+      renderScoreboard();
+      /* ຈັດອັນດັບຕ້ອງໃຊ້ທຸກຄົນທີ່ຖືກໃຫ້ຄະແນນ → ດຶງທັງໝົດ (ເທື່ອດຽວ) */
+      ensureAllApplications().then(renderScoreboard);
+    }
     window.scrollTo({ top: 0, behavior: "smooth" });
   });
 });
@@ -1076,10 +1142,6 @@ if (toggleAdvBtn && advFiltersBox) {
     toggleAdvBtn.textContent = isOpen ? "- ປິດຄົ້ນຫາແບບພິເສດ" : "+ ຄົ້ນຫາແບບພິເສດ";
   });
 }
-$("my-name").addEventListener("input", e => {
-  ME.name = e.target.value.trim();
-  try { localStorage.setItem("ssmi-my-name", ME.name); } catch (err){}
-});
 
 /* ຄລິກບ່ອນອື່ນ → ພັບ "ຂໍ້ມູນເພີ່ມເຕີມ" / "ຂໍ້ຄວາມຈາກຜູ້ສະໝັກ" ທີ່ເປີດຄ້າງໄວ້ກັບຄືນ
    (ບໍ່ແຕະກ່ອງໃຫ້ຄະແນນ ເພື່ອບໍ່ໃຫ້ລົບກວນຕອນກຳລັງກອກ) */

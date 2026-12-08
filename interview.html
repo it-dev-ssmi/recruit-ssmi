@@ -137,7 +137,7 @@
 
   @media print {
     .site-header, .site-footer, .panel-toolbar, #apps-filter-bar, .no-print,
-    .view-tabs, .rank-check, .eval-block { display: none !important; }
+    .view-tabs, .view-bar, .queue-now, .queue-end, .rank-check, .eval-block { display: none !important; }
     .app-card, .rank-card { break-inside: avoid; page-break-inside: avoid; }
     .rank-card.print-skip { display: none !important; }
     .rank-detail[open] > summary { display: none; }
@@ -203,23 +203,23 @@
 
         <div class="admin-head">
           <h1>ໃຫ້ຄະແນນຜູ້ສະໝັກ</h1>
-          <p class="settings-sub">ໂໝດອ່ານຢ່າງດຽວ — ຂໍ້ມູນຜູ້ສະໝັກຖືເປັນຄວາມລັບ ກະລຸນາຢ່າເຜີຍແຜ່ຕໍ່
+          <p class="settings-sub">ບ່ອນໃຫ້ຄະແນນ/ປະເມີນຜ່ານ-ບໍ່ຜ່ານ ແລະ ສະແດງຄະແນນລວມ
           <br>ຜູ້ໃຊ້: <b id="viewer-email"></b> <span id="viewer-role" class="app-status"></span></p>
-          <label class="field" style="max-width:420px">
-            <span>ຊື່ຂອງທ່ານ (ຈະສະແດງແທນອີເມວໃນຕາຕະລາງຄະແນນ)</span>
-            <input type="text" id="my-name" placeholder="ເຊັ່ນ ທ້າວ ສົມຈິດ — ຝ່າຍບຸກຄະລາກອນ">
-          </label>
+          <p class="me-name">👤 ຜູ້ສຳພາດ: <b id="my-name"></b>
+            <span class="me-name-note">(ຊື່ນີ້ຈະສະແດງໃນຕາຕະລາງຄະແນນ — ຕິດຕໍ່ admin ຖ້າຕ້ອງການປ່ຽນ)</span></p>
         </div>
 
-        <nav class="view-tabs">
-          <button type="button" class="view-tab is-active" data-view="apps">ໃບສະໝັກ</button>
-          <button type="button" class="view-tab" data-view="scores">ຜົນຄະແນນລວມ / ຈັດອັນດັບ</button>
-        </nav>
-
-        <div class="panel-toolbar">
-          <button class="btn btn--ghost" id="reload-apps-btn">ໂຫຼດຂໍ້ມູນໃໝ່</button>
-          <button class="btn btn--ghost" id="print-btn">ພິມ / ບັນທຶກເປັນ PDF</button>
-          <span class="form-status" id="apps-status" role="status"></span>
+        <!-- ແທັບ + ປຸ່ມ ຢູ່ແຖວດຽວກັນ -->
+        <div class="view-bar">
+          <nav class="view-tabs">
+            <button type="button" class="view-tab is-active" data-view="apps">ໃບສະໝັກ</button>
+            <button type="button" class="view-tab" data-view="scores">ຜົນຄະແນນລວມ / ຈັດອັນດັບ</button>
+          </nav>
+          <div class="view-bar-actions">
+            <button class="btn btn--ghost btn--sm" id="reload-apps-btn">ໂຫຼດຂໍ້ມູນໃໝ່</button>
+            <button class="btn btn--ghost btn--sm" id="print-btn">ພິມ / PDF</button>
+            <span class="form-status" id="apps-status" role="status"></span>
+          </div>
         </div>
 
         <div class="filter-section apps-only" style="margin-bottom: 20px;">
@@ -260,6 +260,7 @@
         <div class="panel-toolbar apps-only">
           <span class="form-status" id="apps-filter-summary" role="status"></span>
           <button type="button" class="btn btn--ghost btn--sm" id="clear-filters-btn">ລ້າງຕົວກອງ</button>
+          <button type="button" class="btn btn--primary btn--sm" id="show-all-btn">👥 ສະແດງຜູ້ສະໝັກທັງໝົດ</button>
         </div>
 
         <!-- ປ້າຍຄິວ: ຕອນນີ້ຮອດໃຜ / ຖັດໄປ (Realtime ຈາກແທັບ "ລຳດັບສຳພາດ" ຂອງ admin) -->
@@ -268,6 +269,8 @@
         <div id="apps-list" class="apps-list">
           <!-- rendered by interview.js -->
         </div>
+        <!-- ສະແດງເມື່ອສຳພາດຄົບທຸກຄິວແລ້ວ -->
+        <div id="queue-end" class="queue-end" hidden></div>
 
         <!-- ===== ແທັບຜົນຄະແນນລວມ ===== -->
         <div id="scores-panel" hidden>

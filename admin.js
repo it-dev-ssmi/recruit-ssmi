@@ -124,6 +124,7 @@ onAuthStateChanged(auth, async user => {
     loadDepartments().then(loadBranches);
     loadApplications();
     loadSettings();
+    loadQueueSettings();
     loadStaff();
   } else {
     stopAuditLogs();
@@ -1055,6 +1056,7 @@ async function loadApplications(){
     applications = snap.docs.map(d => ({ docId: d.id, ...d.data() }));
     renderAppFilterOptions();
     renderApplications();
+    applicationsLoaded = true;
     renderQueueBoard();
   } catch (err){
     console.error(err);
@@ -1179,7 +1181,7 @@ function renderApplications(){
       ${renderApplicantPhoto(a)}
       <div class="app-card-main">
         <div class="app-card-top">
-          ${queueNo(a) !== null ? `<span class="queue-badge">ຄິວທີ ${queueNo(a)}</span>` : ""}
+          ${queueNo(a) !== null ? `<span class="queue-badge">ຄິວທີ ${queueNo(a)}${a.interviewTime ? ` · 🕘 ${escapeHtml(a.interviewTime)}` : ""}</span>` : ""}
           <h3>${escapeHtml(a.name)}</h3>
           <span class="app-status app-status--${escapeHtml(a.status || "new")}">${escapeHtml(STATUS_OPTIONS.find(s => s.value === a.status)?.label || a.status || "ໃໝ່")}</span>
           ${condBadgeHtml(a)}
@@ -1324,7 +1326,10 @@ async function archiveApplication(docId){
       archivedAt: serverTimestamp(),
       archivedBy: auth.currentUser?.email || "",
       archiveReason: reason.trim(),
-      interviewOrder: deleteField()
+      interviewOrder: deleteField(),
+      interviewSession: deleteField(),
+      interviewTime: deleteField(),
+      interviewTimeManual: deleteField()
     });
     const wasQueued = queueNo(a) !== null;
     logAction("app_archive", `ຍົກເລີກໃບສະໝັກຂອງ ${a.name || ""} — ເຫດຜົນ: ${reason.trim()}`,
@@ -1332,13 +1337,17 @@ async function archiveApplication(docId){
         details: { reason: reason.trim(), position: a.position || "" } });
     Object.assign(a, { archived: true, archivedAt: { toDate: () => new Date() },
       archivedBy: auth.currentUser?.email || "", archiveReason: reason.trim() });
-    delete a.interviewOrder;
+    delete a.interviewOrder; delete a.interviewSession; delete a.interviewTime; delete a.interviewTimeManual;
     setStatus($("apps-status"), `ຍົກເລີກໃບສະໝັກຂອງ ${a.name || ""} ແລ້ວ — ເບິ່ງໄດ້ໃນໝວດ "ຍົກເລີກແລ້ວ"`, "ok");
     Swal.fire({ icon: "success", title: "ຍົກເລີກໃບສະໝັກແລ້ວ", text: "ເບິ່ງໄດ້ໃນໝວດ \"ຍົກເລີກແລ້ວ\"",
       toast: true, position: "top-end", showConfirmButton: false, timer: 2500 });
     /* ຈັດເລກຄິວໃໝ່ໃຫ້ຕໍ່ເນື່ອງ (ບໍ່ໃຫ້ມີຊ່ອງວ່າງ) */
     if(wasQueued){
-      await saveQueue(activeApps().filter(x => queueNo(x) !== null).sort(byQueue).map(x => x.docId));
+      const rest = activeApps().filter(x => queueNo(x) !== null).sort(byQueue);
+      await saveQueue({
+        am: rest.filter(x => appSession(x) === "am").map(x => x.docId),
+        pm: rest.filter(x => appSession(x) === "pm").map(x => x.docId)
+      }, { silent: true });
     }
     renderAppFilterOptions();
     renderApplications();
@@ -1423,10 +1432,56 @@ let queueSortables = [];
 const QUEUE_DONE = new Set(["interviewed", "accepted", "rejected"]);
 const isQueueDone = a => QUEUE_DONE.has(a.status);
 
-function queueItemHtml(a, no, isCurrent = false){
+/* ---------- ເວລາຄິວ: ພາກເຊົ້າ / ພາກບ່າຍ (settings/interviewQueue) ----------
+   applications/{id}:
+     interviewOrder      = ລຳດັບລວມ 1..n (ເຊົ້າກ່ອນ ແລ້ວຈຶ່ງບ່າຍ)
+     interviewSession    = "am" | "pm"
+     interviewTime       = "HH:MM" (ຄຳນວນອັດຕະໂນມັດ ຫຼື ກຳນົດເອງ)
+     interviewTimeManual = true ຖ້າ admin ກຳນົດເວລາເອງ → ຄົນຖັດໄປນັບຕໍ່ຈາກເວລານັ້ນ */
+const QUEUE_SETTINGS_DEFAULT = { amStart: "08:30", pmStart: "13:30", slotMinutes: 20 };
+let queueSettings = { ...QUEUE_SETTINGS_DEFAULT };
+let queueSettingsLoaded = false;
+let applicationsLoaded = false;
+let queueSyncPending = false;
+const SESSION_LABEL = { am: "🌅 ພາກເຊົ້າ", pm: "🌇 ພາກບ່າຍ" };
+
+async function loadQueueSettings(){
+  try {
+    const snap = await getDoc(doc(db, SETTINGS_COLLECTION, "interviewQueue"));
+    if(snap.exists()) queueSettings = { ...QUEUE_SETTINGS_DEFAULT, ...snap.data() };
+  } catch (err){ console.warn("ໂຫຼດການຕັ້ງຄ່າເວລາຄິວບໍ່ໄດ້:", err); }
+  queueSettingsLoaded = true;
+  $("queue-am-start").value = queueSettings.amStart;
+  $("queue-pm-start").value = queueSettings.pmStart;
+  $("queue-slot").value = queueSettings.slotMinutes;
+  renderQueueBoard();
+}
+
+const appSession = a => a.interviewSession === "pm" ? "pm" : "am";
+const toMin = t => { const m = /^(\d{1,2}):(\d{2})$/.exec(t || ""); return m ? Number(m[1]) * 60 + Number(m[2]) : null; };
+const toHHMM = n => `${String(Math.floor(n / 60) % 24).padStart(2, "0")}:${String(n % 60).padStart(2, "0")}`;
+
+/* ຄຳນວນເວລາຂອງແຕ່ລະຄົນ: ເລີ່ມຈາກເວລາເລີ່ມຂອງພາກ ຄົນລະ N ນາທີ
+   ຄົນທີ່ກຳນົດເວລາເອງ ໃຊ້ເວລານັ້ນ ແລ້ວຄົນຖັດໄປນັບຕໍ່ຈາກນັ້ນ */
+function computeTimes(ids, startHHMM, manualMap){
+  const slot = Math.max(5, Number(queueSettings.slotMinutes) || 20);
+  let t = toMin(startHHMM) ?? 510;
+  return ids.map(id => {
+    const m = toMin(manualMap.get(id));
+    if(m !== null) t = m;
+    const r = toHHMM(t);
+    t += slot;
+    return r;
+  });
+}
+const manualTimeMap = () => new Map(activeApps()
+  .filter(a => a.interviewTimeManual && a.interviewTime).map(a => [a.docId, a.interviewTime]));
+
+function queueItemHtml(a, no, isCurrent = false, time = ""){
   const inQueue = no !== null;
   const done = isQueueDone(a);
   const statusLabel = STATUS_OPTIONS.find(s => s.value === a.status)?.label || a.status || "ໃໝ່";
+  const manual = !!a.interviewTimeManual;
   return `
     <li class="queue-item ${inQueue && done ? "is-done" : ""} ${isCurrent ? "is-current" : ""}" data-docid="${escapeHtml(a.docId)}">
       <span class="queue-handle" aria-hidden="true">⋮⋮</span>
@@ -1435,6 +1490,8 @@ function queueItemHtml(a, no, isCurrent = false){
         <b>${escapeHtml(a.name || "-")}${isCurrent ? ` <em class="queue-now-tag">ກຳລັງສຳພາດ</em>` : ""}</b>
         <span>${escapeHtml(a.position || "-")} · ${escapeHtml(appBranchLabel(a))}</span>
         <div class="queue-meta">
+          ${inQueue ? `<button type="button" class="queue-time ${manual ? "is-manual" : ""}" data-queue-act="time"
+                  title="${manual ? "ເວລາກຳນົດເອງ — ກົດເພື່ອແກ້ໄຂ" : "ເວລາອັດຕະໂນມັດ — ກົດເພື່ອກຳນົດເອງ"}">🕘 ${escapeHtml(time)}${manual ? " ✎" : ""}</button>` : ""}
           <span class="app-status app-status--${escapeHtml(a.status || "new")}">${escapeHtml(statusLabel)}</span>
           ${condBadgeHtml(a)}
           ${inQueue ? `<button type="button" class="queue-done-btn ${done ? "is-on" : ""}" data-queue-act="done"
@@ -1443,14 +1500,39 @@ function queueItemHtml(a, no, isCurrent = false){
       </div>
       <button type="button" class="queue-act ${inQueue ? "queue-act--remove" : ""}"
               data-queue-act="${inQueue ? "remove" : "add"}"
-              title="${inQueue ? "ເອົາອອກຈາກຄິວ" : "ເພີ່ມທ້າຍຄິວ"}">${inQueue ? "✕" : "+"}</button>
+              title="${inQueue ? "ເອົາອອກຈາກຄິວ" : "ເພີ່ມທ້າຍພາກເຊົ້າ"}">${inQueue ? "✕" : "+"}</button>
     </li>`;
 }
 
 function renderQueueBoard(){
-  const listEl = $("queue-list");
-  const poolEl = $("queue-pool");
-  const queued = activeApps().filter(a => queueNo(a) !== null).sort(byQueue);
+  const queuedAll = activeApps().filter(a => queueNo(a) !== null).sort(byQueue);
+  const am = queuedAll.filter(a => appSession(a) === "am");
+  const pm = queuedAll.filter(a => appSession(a) === "pm");
+  const manual = manualTimeMap();
+  const amTimes = computeTimes(am.map(a => a.docId), queueSettings.amStart, manual);
+  const pmTimes = computeTimes(pm.map(a => a.docId), queueSettings.pmStart, manual);
+  const currentId = [...am, ...pm].find(a => !isQueueDone(a))?.docId;
+
+  /* ຂໍ້ມູນເກົ່າ (ກ່ອນມີພາກ/ເວລາ) ຫຼື ເວລາບໍ່ກົງກັບທີ່ຄຳນວນ → ບັນທຶກໃຫ້ເອງ 1 ເທື່ອ */
+  if(queueSettingsLoaded && applicationsLoaded && !queueSyncPending){
+    const stale = am.some((a, i) => a.interviewSession !== "am" || a.interviewTime !== amTimes[i])
+               || pm.some((a, i) => a.interviewSession !== "pm" || a.interviewTime !== pmTimes[i]);
+    if(stale){
+      queueSyncPending = true;
+      setTimeout(() => saveQueue({ am: am.map(a => a.docId), pm: pm.map(a => a.docId) }, { silent: true })
+        .finally(() => { queueSyncPending = false; }), 0);
+    }
+  }
+
+  $("queue-list-am").innerHTML = am.map((a, i) => queueItemHtml(a, i + 1, a.docId === currentId, amTimes[i])).join("");
+  $("queue-list-pm").innerHTML = pm.map((a, i) => queueItemHtml(a, am.length + i + 1, a.docId === currentId, pmTimes[i])).join("");
+  $("queue-empty-am").hidden = am.length > 0;
+  $("queue-empty-pm").hidden = pm.length > 0;
+  const slot = Math.max(5, Number(queueSettings.slotMinutes) || 20);
+  const endOf = times => times.length ? ` · ${times[0]}–${toHHMM(toMin(times[times.length - 1]) + slot)}` : "";
+  $("queue-am-count").textContent = `${am.length} ຄົນ${endOf(amTimes)}`;
+  $("queue-pm-count").textContent = `${pm.length} ຄົນ${endOf(pmTimes)}`;
+
   const q = queueFilters.q.trim().toLowerCase();
   const poolAll = activeApps().filter(a => queueNo(a) === null);
   const pool = poolAll.filter(a => {
@@ -1463,15 +1545,11 @@ function renderQueueBoard(){
     }
     return true;
   });
-
-  const currentId = queued.find(a => !isQueueDone(a))?.docId;
-  listEl.innerHTML = queued.map((a, i) => queueItemHtml(a, i + 1, a.docId === currentId)).join("");
-  poolEl.innerHTML = pool.map(a => queueItemHtml(a, null)).join("");
-  $("queue-empty").hidden = queued.length > 0;
-  $("queue-main-count").textContent = `${queued.length} ຄົນ`;
+  $("queue-pool").innerHTML = pool.map(a => queueItemHtml(a, null)).join("");
+  $("queue-main-count").textContent = `${queuedAll.length} ຄົນ`;
   $("queue-pool-count").textContent = pool.length === poolAll.length
     ? `${poolAll.length} ຄົນ` : `${pool.length} / ${poolAll.length} ຄົນ`;
-  $("queue-count").textContent = queued.length ? `(${queued.length})` : "";
+  $("queue-count").textContent = queuedAll.length ? `(${queuedAll.length})` : "";
 
   /* ຕົວກອງຂອງຝັ່ງ "ຍັງບໍ່ໄດ້ຈັດຄິວ" */
   const branchKeys = [...new Set(applications.map(appBranchKey))];
@@ -1496,6 +1574,13 @@ function renderQueueBoard(){
   initQueueSortables();
 }
 
+/* ລາກລະຫວ່າງ 2 ລາຍການ ຈະເກີດ onSort 2 ເທື່ອ → ລວມເປັນການບັນທຶກເທື່ອດຽວ */
+let queueSaveTimer = null;
+function scheduleQueueSave(){
+  clearTimeout(queueSaveTimer);
+  queueSaveTimer = setTimeout(() => saveQueue(currentQueueState()), 0);
+}
+
 function initQueueSortables(){
   if(queueSortables.length) return;
   if(typeof Sortable === "undefined"){
@@ -1505,29 +1590,42 @@ function initQueueSortables(){
   const common = {
     group: "interview-queue",
     animation: 160,
-    filter: ".queue-act, .queue-done-btn",
+    filter: ".queue-act, .queue-done-btn, .queue-time",
     preventOnFilter: false,
     ghostClass: "queue-ghost",
     chosenClass: "queue-chosen"
   };
   queueSortables = [
-    /* ຝັ່ງຄິວ: ລາກຂຶ້ນ-ລົງ / ຮັບຈາກຝັ່ງ pool / ລາກອອກໄປ pool → ບັນທຶກທຸກຄັ້ງ */
-    Sortable.create($("queue-list"), { ...common, onSort: () => saveQueue(currentQueueIds()) }),
+    Sortable.create($("queue-list-am"), { ...common, onSort: scheduleQueueSave }),
+    Sortable.create($("queue-list-pm"), { ...common, onSort: scheduleQueueSave }),
     /* ຝັ່ງ pool: ບໍ່ຕ້ອງຈັດລຳດັບ */
     Sortable.create($("queue-pool"), { ...common, sort: false })
   ];
 }
 
-const currentQueueIds = () =>
-  [...$("queue-list").querySelectorAll(".queue-item")].map(li => li.dataset.docid).filter(Boolean);
+const idsIn = el => [...el.querySelectorAll(".queue-item")].map(li => li.dataset.docid).filter(Boolean);
+const currentQueueState = () => ({ am: idsIn($("queue-list-am")), pm: idsIn($("queue-list-pm")) });
 
-/* ບັນທຶກຄິວໃໝ່: ids[0] = ຄິວ 1, ids[1] = ຄິວ 2 ... ຄົນທີ່ບໍ່ຢູ່ໃນ ids ຈະຖືກຖອນອອກຈາກຄິວ
-   ຂຽນສະເພາະເອກະສານທີ່ປ່ຽນແທ້ ດ້ວຍ writeBatch (ສຳເລັດທັງໝົດ ຫຼື ບໍ່ປ່ຽນເລີຍ) */
-async function saveQueue(ids){
-  const want = new Map(ids.map((id, i) => [id, i + 1]));
-  const changes = activeApps()
-    .map(a => ({ a, next: want.get(a.docId) ?? null }))
-    .filter(({ a, next }) => queueNo(a) !== next);
+/* ບັນທຶກຄິວ: ລຳດັບ + ພາກ + ເວລາ — ຂຽນສະເພາະເອກະສານທີ່ປ່ຽນແທ້ ດ້ວຍ writeBatch
+   ຄົນທີ່ບໍ່ຢູ່ໃນ state ຈະຖືກຖອນອອກຈາກຄິວ */
+async function saveQueue(state, { silent = false } = {}){
+  const manual = manualTimeMap();
+  const amTimes = computeTimes(state.am, queueSettings.amStart, manual);
+  const pmTimes = computeTimes(state.pm, queueSettings.pmStart, manual);
+  const want = new Map();
+  state.am.forEach((id, i) => want.set(id, { order: i + 1, session: "am", time: amTimes[i] }));
+  state.pm.forEach((id, i) => want.set(id, { order: state.am.length + i + 1, session: "pm", time: pmTimes[i] }));
+
+  let orderChanged = false;
+  const changes = activeApps().map(a => ({ a, next: want.get(a.docId) || null })).filter(({ a, next }) => {
+    if(!next){
+      const had = queueNo(a) !== null || a.interviewSession || a.interviewTime || a.interviewTimeManual;
+      if(queueNo(a) !== null) orderChanged = true;
+      return !!had;
+    }
+    if(queueNo(a) !== next.order || appSession(a) !== next.session || !a.interviewSession) orderChanged = true;
+    return queueNo(a) !== next.order || a.interviewSession !== next.session || a.interviewTime !== next.time;
+  });
   if(!changes.length){ renderQueueBoard(); return; }
 
   queueSortables.forEach(s => s.option("disabled", true));
@@ -1536,18 +1634,28 @@ async function saveQueue(ids){
     for(let i = 0; i < changes.length; i += 400){
       const batch = writeBatch(db);
       changes.slice(i, i + 400).forEach(({ a, next }) => {
-        batch.update(doc(db, APPLICATIONS_COLLECTION, a.docId),
-          { interviewOrder: next === null ? deleteField() : next });
+        batch.update(doc(db, APPLICATIONS_COLLECTION, a.docId), next
+          ? { interviewOrder: next.order, interviewSession: next.session, interviewTime: next.time }
+          : { interviewOrder: deleteField(), interviewSession: deleteField(),
+              interviewTime: deleteField(), interviewTimeManual: deleteField() });
       });
       await batch.commit();
     }
     changes.forEach(({ a, next }) => {
-      if(next === null) delete a.interviewOrder; else a.interviewOrder = next;
+      if(next){ a.interviewOrder = next.order; a.interviewSession = next.session; a.interviewTime = next.time; }
+      else { delete a.interviewOrder; delete a.interviewSession; delete a.interviewTime; delete a.interviewTimeManual; }
     });
-    const nameOf = id => applications.find(x => x.docId === id)?.name || id;
-    logAction("queue_update", `ຈັດຄິວສຳພາດໃໝ່ (${ids.length} ຄົນ): ${ids.slice(0, 15).map((id, i) => `${i + 1}.${nameOf(id)}`).join(", ")}${ids.length > 15 ? " ..." : ""}`,
-      { targetType: "queue", details: { order: ids.map(nameOf).slice(0, 100) } });
-    setStatus($("queue-status"), `ບັນທຶກຄິວແລ້ວ (${ids.length} ຄົນ) — ໜ້າຜູ້ສຳພາດອັບເດດທັນທີ`, "ok");
+    if(orderChanged && !silent){
+      const nameOf = id => applications.find(x => x.docId === id)?.name || id;
+      const fmtList = (ids, times) => ids.slice(0, 12).map((id, i) => `${times[i]} ${nameOf(id)}`).join(", ") + (ids.length > 12 ? " ..." : "");
+      logAction("queue_update",
+        `ຈັດຄິວສຳພາດໃໝ່ — ເຊົ້າ ${state.am.length} ຄົນ: ${fmtList(state.am, amTimes) || "-"} | ບ່າຍ ${state.pm.length} ຄົນ: ${fmtList(state.pm, pmTimes) || "-"}`,
+        { targetType: "queue", details: {
+            am: state.am.map((id, i) => `${amTimes[i]} ${nameOf(id)}`).slice(0, 100),
+            pm: state.pm.map((id, i) => `${pmTimes[i]} ${nameOf(id)}`).slice(0, 100) } });
+    }
+    setStatus($("queue-status"),
+      `ບັນທຶກຄິວແລ້ວ (ເຊົ້າ ${state.am.length} · ບ່າຍ ${state.pm.length} ຄົນ) — ໜ້າຜູ້ສຳພາດອັບເດດທັນທີ`, "ok");
   } catch (err){
     console.error(err);
     setStatus($("queue-status"), "ບັນທຶກຄິວບໍ່ສຳເລັດ: " + err.message, "err");
@@ -1558,16 +1666,81 @@ async function saveQueue(ids){
   }
 }
 
-/* ປຸ່ມ + (ເພີ່ມທ້າຍຄິວ) ແລະ ✕ (ເອົາອອກ) — ສຳລັບມືຖື ຫຼື ຜູ້ທີ່ບໍ່ຢາກລາກ */
+/* ກຳນົດເວລາເອງ (ສຳລັບຄົນທີ່ເວລາບໍ່ຕາມຄິວປົກກະຕິ) */
+async function editQueueTime(id){
+  const a = applications.find(x => x.docId === id);
+  if(!a) return;
+  const res = await Swal.fire({
+    title: "ກຳນົດເວລາສຳພາດ",
+    html: `<b>${escapeHtml(a.name || "")}</b><br><span style="color:#64748b;font-size:.9em">
+      ${SESSION_LABEL[appSession(a)]} · ຕອນນີ້ ${escapeHtml(a.interviewTime || "-")}${a.interviewTimeManual ? " (ກຳນົດເອງ)" : " (ອັດຕະໂນມັດ)"}<br>
+      ຄົນຖັດໄປໃນພາກດຽວກັນຈະເລື່ອນເວລາຕໍ່ຈາກເວລານີ້</span>`,
+    input: "time",
+    inputValue: a.interviewTime || "",
+    inputValidator: v => toMin(v) === null ? "ກະລຸນາເລືອກເວລາ" : undefined,
+    showCancelButton: true,
+    showDenyButton: !!a.interviewTimeManual,
+    confirmButtonText: "ບັນທຶກເວລາ",
+    denyButtonText: "ກັບໄປໃຊ້ເວລາອັດຕະໂນມັດ",
+    cancelButtonText: "ປິດ",
+    confirmButtonColor: "#4f46e5",
+    denyButtonColor: "#64748b",
+    cancelButtonColor: "#94a3b8"
+  });
+  if(!res.isConfirmed && !res.isDenied) return;
+  const manualTime = res.isConfirmed ? res.value : null;
+  try {
+    await updateDoc(doc(db, APPLICATIONS_COLLECTION, id), manualTime
+      ? { interviewTimeManual: true, interviewTime: manualTime }
+      : { interviewTimeManual: deleteField() });
+    if(manualTime){ a.interviewTimeManual = true; a.interviewTime = manualTime; }
+    else delete a.interviewTimeManual;
+    logAction("queue_update", manualTime
+        ? `ກຳນົດເວລາສຳພາດຂອງ ${a.name || ""} ເປັນ ${manualTime}`
+        : `ໃຫ້ ${a.name || ""} ກັບໄປໃຊ້ເວລາອັດຕະໂນມັດ`,
+      { targetType: "application", targetId: id, targetLabel: a.name || "" });
+    await saveQueue(currentQueueState(), { silent: true });   // ຄຳນວນເວລາຄົນຖັດໄປໃໝ່
+  } catch (err){
+    console.error(err);
+    setStatus($("queue-status"), "ບັນທຶກເວລາບໍ່ສຳເລັດ: " + err.message, "err");
+  }
+}
+
+/* ປ່ຽນເວລາເລີ່ມ / ນາທີຕໍ່ຄົນ → ບັນທຶກ ແລ້ວຄຳນວນເວລາທຸກຄົນໃໝ່ */
+async function saveQueueSettings(){
+  const amStart = $("queue-am-start").value || QUEUE_SETTINGS_DEFAULT.amStart;
+  const pmStart = $("queue-pm-start").value || QUEUE_SETTINGS_DEFAULT.pmStart;
+  const slotMinutes = Math.min(240, Math.max(5, Math.round(Number($("queue-slot").value) || 20)));
+  $("queue-slot").value = slotMinutes;
+  if(amStart === queueSettings.amStart && pmStart === queueSettings.pmStart && slotMinutes === queueSettings.slotMinutes) return;
+  queueSettings = { amStart, pmStart, slotMinutes };
+  try {
+    await setDoc(doc(db, SETTINGS_COLLECTION, "interviewQueue"), queueSettings, { merge: true });
+    logAction("queue_update", `ຕັ້ງເວລາຄິວ: ເຊົ້າເລີ່ມ ${amStart} · ບ່າຍເລີ່ມ ${pmStart} · ຄົນລະ ${slotMinutes} ນາທີ`,
+      { targetType: "settings", targetId: "interviewQueue" });
+    await saveQueue(currentQueueState(), { silent: true });
+  } catch (err){
+    console.error(err);
+    setStatus($("queue-status"), "ບັນທຶກການຕັ້ງເວລາບໍ່ສຳເລັດ: " + err.message, "err");
+  }
+}
+["queue-am-start", "queue-pm-start", "queue-slot"].forEach(id =>
+  $(id).addEventListener("change", saveQueueSettings));
+
+/* ປຸ່ມ + (ເພີ່ມທ້າຍພາກເຊົ້າ) / ✕ (ເອົາອອກ) / 🕘 (ກຳນົດເວລາ) / ສຳພາດແລ້ວ */
 $("tab-queue").addEventListener("click", e => {
   const btn = e.target.closest("[data-queue-act]");
   if(!btn) return;
   const id = btn.closest(".queue-item")?.dataset.docid;
   if(!id) return;
-  if(btn.dataset.queueAct === "done"){ toggleInterviewed(id, btn); return; }
-  const ids = currentQueueIds().filter(x => x !== id);
-  if(btn.dataset.queueAct === "add") ids.push(id);
-  saveQueue(ids);
+  const act = btn.dataset.queueAct;
+  if(act === "done"){ toggleInterviewed(id, btn); return; }
+  if(act === "time"){ editQueueTime(id); return; }
+  const st = currentQueueState();
+  st.am = st.am.filter(x => x !== id);
+  st.pm = st.pm.filter(x => x !== id);
+  if(act === "add") st.am.push(id);
+  saveQueue(st);
 });
 
 /* ໝາຍ / ຍົກເລີກ "ສຳພາດແລ້ວ" — ຈື່ສະຖານະເດີມໄວ້ໃນ statusBeforeInterview ເພື່ອກັບຄືນໄດ້ */
@@ -1598,10 +1771,11 @@ async function toggleInterviewed(id, btn){
 }
 
 $("queue-clear-btn").addEventListener("click", () => {
-  const n = currentQueueIds().length;
+  const st = currentQueueState();
+  const n = st.am.length + st.pm.length;
   if(!n) return;
-  if(!confirm(`ລ້າງຄິວສຳພາດທັງໝົດ ${n} ຄົນ?`)) return;
-  saveQueue([]);
+  if(!confirm(`ລ້າງຄິວສຳພາດທັງໝົດ ${n} ຄົນ? (ເວລາທີ່ກຳນົດເອງຈະຖືກລຶບນຳ)`)) return;
+  saveQueue({ am: [], pm: [] });
 });
 
 $("queue-filter-branch").addEventListener("change", e => { queueFilters.branch = e.target.value; renderQueueBoard(); });

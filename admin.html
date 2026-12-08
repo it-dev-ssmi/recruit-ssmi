@@ -345,8 +345,9 @@
           <!-- ລຳດັບສຳພາດ: ລາກວາງເພື່ອຈັດຄິວ — ໜ້າຜູ້ສຳພາດອັບເດດແບບ Realtime -->
           <div id="tab-queue" class="tab-panel" hidden>
             <p class="settings-sub" style="margin-bottom:14px">
-              ລາກຊື່ຜູ້ສະໝັກຈາກ <b>"ຍັງບໍ່ໄດ້ຈັດຄິວ"</b> ມາໃສ່ <b>"ຄິວສຳພາດ"</b> ແລ້ວລາກຂຶ້ນ-ລົງເພື່ອຈັດລຳດັບ
-              (ຫຼື ກົດປຸ່ມ <b>+</b> / <b>✕</b>) — ບັນທຶກອັດຕະໂນມັດ ແລະ ໜ້າຜູ້ສຳພາດຈະອັບເດດທັນທີ
+              ລາກຊື່ຜູ້ສະໝັກຈາກ <b>"ຍັງບໍ່ໄດ້ຈັດຄິວ"</b> ມາໃສ່ <b>ພາກເຊົ້າ</b> ຫຼື <b>ພາກບ່າຍ</b> ແລ້ວລາກຂຶ້ນ-ລົງເພື່ອຈັດລຳດັບ
+              (ປຸ່ມ <b>+</b> = ເພີ່ມທ້າຍພາກເຊົ້າ) — ລະບົບຄຳນວນເວລາໃຫ້ເອງ ກົດທີ່ເວລາ 🕘 ເພື່ອກຳນົດເວລາເອງໄດ້
+              — ບັນທຶກອັດຕະໂນມັດ ແລະ ໜ້າຜູ້ສຳພາດຈະອັບເດດທັນທີ
             </p>
             <div class="panel-toolbar">
               <span class="form-status" id="queue-status" role="status"></span>
@@ -358,8 +359,35 @@
                   <h3>ຄິວສຳພາດ</h3>
                   <span class="queue-col-count" id="queue-main-count">0 ຄົນ</span>
                 </header>
-                <ol class="queue-list" id="queue-list"></ol>
-                <p class="queue-empty" id="queue-empty">ລາກຊື່ມາວາງບ່ອນນີ້ ເພື່ອເລີ່ມຈັດຄິວ</p>
+                <label class="queue-slot-setting">
+                  ⏱ ເວລາຕໍ່ຄົນ
+                  <input type="number" id="queue-slot" min="5" max="240" step="5" value="20">
+                  ນາທີ
+                </label>
+
+                <div class="queue-session queue-session--am">
+                  <div class="queue-session-head">
+                    <b>🌅 ພາກເຊົ້າ</b>
+                    <label>ເລີ່ມ <input type="time" id="queue-am-start" value="08:30"></label>
+                    <span class="queue-session-count" id="queue-am-count">0 ຄົນ</span>
+                  </div>
+                  <div class="queue-drop">
+                    <ol class="queue-list" id="queue-list-am" data-session="am"></ol>
+                    <p class="queue-empty" id="queue-empty-am">ລາກຊື່ມາວາງບ່ອນນີ້ (ພາກເຊົ້າ)</p>
+                  </div>
+                </div>
+
+                <div class="queue-session queue-session--pm">
+                  <div class="queue-session-head">
+                    <b>🌇 ພາກບ່າຍ</b>
+                    <label>ເລີ່ມ <input type="time" id="queue-pm-start" value="13:30"></label>
+                    <span class="queue-session-count" id="queue-pm-count">0 ຄົນ</span>
+                  </div>
+                  <div class="queue-drop">
+                    <ol class="queue-list" id="queue-list-pm" data-session="pm"></ol>
+                    <p class="queue-empty" id="queue-empty-pm">ລາກຊື່ມາວາງບ່ອນນີ້ (ພາກບ່າຍ)</p>
+                  </div>
+                </div>
               </section>
               <section class="queue-col">
                 <header class="queue-col-head">
