@@ -119,6 +119,7 @@ onAuthStateChanged(auth, async user => {
     } catch (err){ /* ອ່ານບໍ່ໄດ້ກໍ່ຂ້າມ */ }
     if(!ME.name) ME.name = (ME.email || "ຜູ້ສຳພາດ").split("@")[0];
     $("my-name").textContent = ME.name;
+    $("me-chip").hidden = false;
     await loadCriteria();
     await loadApplications();
   } else {
@@ -281,6 +282,8 @@ function loadApplications(){
 
 function stopApplications(){
   if(appsUnsub){ appsUnsub(); appsUnsub = null; }
+  $("me-chip").hidden = true;
+  lastMissingScores = null;
   cardCache.clear();
   applications = [];
   appsScope = "queue";
@@ -299,16 +302,22 @@ function ensureAllApplications(){
 
 function updateShowAllBtn(){
   const btn = $("show-all-btn");
-  if(btn) btn.textContent = showAllApps ? "📋 ສະແດງສະເພາະຄິວສຳພາດ" : "👥 ສະແດງຜູ້ສະໝັກທັງໝົດ";
+  if(btn) btn.textContent = showAllApps ? "📋 ກັບໄປສະແດງສະເພາະຄິວສຳພາດ" : "👥 ສະແດງຜູ້ສະໝັກທັງໝົດ";
+  /* ຕອນເບິ່ງທັງໝົດ ມີປຸ່ມກັບຄືນຢູ່ດ້ານເທິງນຳ (ບໍ່ຕ້ອງເລື່ອນລົງລຸ່ມສຸດ) */
+  const top = $("show-queue-btn");
+  if(top) top.hidden = !showAllApps;
 }
 
-$("show-all-btn").addEventListener("click", async () => {
-  showAllApps = !showAllApps;
+async function setShowAll(on){
+  showAllApps = on;
   updateShowAllBtn();
   if(showAllApps) await ensureAllApplications();
   renderFilterOptions();
   renderApplications();
-});
+  if(!on) window.scrollTo({ top: 0, behavior: "smooth" });
+}
+$("show-all-btn").addEventListener("click", () => setShowAll(!showAllApps));
+$("show-queue-btn").addEventListener("click", () => setShowAll(false));
 
 /* ລຳດັບສຳພາດ (interviewOrder) ທີ່ admin ຕັ້ງ — ຕົວເລກນ້ອຍ = ສຳພາດກ່ອນ
    ຄົນທີ່ຍັງບໍ່ໄດ້ຈັດຄິວ ຈະຢູ່ທ້າຍ (ລ່າສຸດກ່ອນ) */
@@ -415,6 +424,83 @@ function applyQueueState(card, a, currentId){
 const condKey = a => a.conditionsAccepted === true ? "yes" : a.conditionsAccepted === false ? "no" : "pending";
 const COND_LABEL = { yes: "✓ ຮັບເງື່ອນໄຂໄດ້", no: "✗ ຮັບເງື່ອນໄຂບໍ່ໄດ້", pending: "ຍັງບໍ່ໄດ້ໂທຢືນຢັນເງື່ອນໄຂ" };
 const condBadgeHtml = a => `<span class="cond-badge cond-badge--${condKey(a)}">${COND_LABEL[condKey(a)]}</span>`;
+
+/* ---------- ແຈ້ງເຕືອນ: HR ໝາຍວ່າສຳພາດແລ້ວ ແຕ່ຂ້ອຍຍັງບໍ່ໄດ້ໃຫ້ຄະແນນ ---------- */
+const needsMyScore = a => queueNo(a) !== null && isQueueDone(a) && !myEvalOf(a.docId);
+let lastMissingScores = null;   // Set ຂອງ docId ເທື່ອກ່ອນ — ໃຊ້ຈັບຄົນທີ່ "ຫາກໍ່" ຖືກໝາຍສຳພາດແລ້ວ
+
+function refreshScoreMissing(){
+  /* ປ້າຍສີແດງໃນບັດ */
+  for(const [id, card] of cardCache){
+    const a = applications.find(x => x.docId === id);
+    const miss = !!a && needsMyScore(a);
+    card.classList.toggle("needs-score", miss);
+    let el = card.querySelector(".score-missing");
+    if(miss && !el){
+      el = document.createElement("div");
+      el.className = "score-missing";
+      el.innerHTML = `<span>⚠️ ທ່ານຍັງບໍ່ໄດ້ໃຫ້ຄະແນນຜູ້ສະໝັກນີ້</span>
+        <button type="button" class="btn btn--sm" data-score-now="${escapeHtml(id)}">ໃຫ້ຄະແນນດຽວນີ້</button>`;
+      card.querySelector(".app-card-top")?.after(el);
+    } else if(!miss && el){
+      el.remove();
+    }
+  }
+
+  /* ແຖບແຈ້ງເຕືອນລວມ ດ້ານເທິງ (ທຸກວັນ) */
+  const list = applications.filter(needsMyScore).sort(byQueue);
+  const box = $("score-missing-alert");
+  if(box){
+    box.hidden = !list.length;
+    if(list.length){
+      box.innerHTML = `<b>⚠️ ທ່ານຍັງບໍ່ໄດ້ໃຫ້ຄະແນນ ${list.length} ຄົນ ທີ່ສຳພາດແລ້ວ:</b>
+        <div class="score-missing-list">${list.map(a =>
+          `<button type="button" data-score-now="${escapeHtml(a.docId)}">${escapeHtml(a.name || "-")}${
+            ivDayOf(a) !== ivDay ? ` (${escapeHtml(dayLabel(ivDayOf(a)))})` : ""}</button>`).join("")}</div>`;
+    }
+  }
+
+  /* ແຈ້ງເຕືອນເດັ້ງຂຶ້ນ ເມື່ອ HR ຫາກໍ່ກົດ "ສຳພາດແລ້ວ" ໃຫ້ຄົນທີ່ຂ້ອຍຍັງບໍ່ໄດ້ໃຫ້ຄະແນນ */
+  if(lastMissingScores){
+    const fresh = list.filter(a => !lastMissingScores.has(a.docId));
+    if(fresh.length && typeof Swal !== "undefined"){
+      Swal.fire({
+        icon: "warning",
+        title: "ທ່ານຍັງບໍ່ໄດ້ໃຫ້ຄະແນນຜູ້ສະໝັກນີ້",
+        text: `${fresh.map(a => a.name || "-").join(", ")} — ສຳພາດແລ້ວ ກະລຸນາໃຫ້ຄະແນນ`,
+        toast: true, position: "top-end", timer: 8000, timerProgressBar: true,
+        showConfirmButton: false, iconColor: "#dc2626"
+      });
+    }
+  }
+  lastMissingScores = new Set(list.map(a => a.docId));
+}
+
+/* ກົດ "ໃຫ້ຄະແນນດຽວນີ້" → ກາງບັດ (ຖ້າພັບຢູ່) ເປີດກ່ອງໃຫ້ຄະແນນ ແລ້ວເລື່ອນໄປຫາ */
+async function openScoring(id){
+  const a = applications.find(x => x.docId === id);
+  if(!a) return;
+  if(queueNo(a) !== null && ivDayOf(a) !== ivDay && !showAllApps){
+    ivDay = ivDayOf(a);
+    renderApplications();
+  }
+  let card = cardCache.get(id);
+  if(!card?.isConnected){
+    if(!showAllApps){ showAllApps = true; updateShowAllBtn(); await ensureAllApplications(); renderApplications(); }
+    card = cardCache.get(id);
+  }
+  if(!card) return;
+  card.classList.add("is-expanded");
+  const t = card.querySelector("[data-done-toggle]");
+  if(t) t.textContent = "▾ ພັບເກັບ";
+  const details = card.querySelector("details.eval-block");
+  if(details) details.open = true;
+  (details || card).scrollIntoView({ behavior: "smooth", block: "start" });
+}
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-score-now]");
+  if(b) openScoring(b.dataset.scoreNow);
+});
 
 /* ທ້າຍລາຍການ: ສຳພາດຄົບທຸກຄິວແລ້ວ */
 function renderQueueEnd(){
@@ -571,6 +657,7 @@ function renderApplications({ flashMoves = false } = {}){
 
   renderQueueNow();
   renderQueueEnd();
+  refreshScoreMissing();
   if(!baseCount){
     listEl.innerHTML = showAllApps
       ? `<div class="admin-empty"><p>ຍັງບໍ່ມີໃບສະໝັກເຂົ້າມາ</p></div>`
@@ -615,6 +702,7 @@ function renderApplications({ flashMoves = false } = {}){
     }
   });
   while(listEl.children.length > list.length) listEl.lastElementChild.remove();
+  refreshScoreMissing();
 }
 
 function appCardHtml(a){
@@ -1242,6 +1330,7 @@ $("print-btn").addEventListener("click", () => window.print());
 
 /* ฟังก์ชันสำหรับอัปเดตคะแนนแบบ Real-time โดยไม่รีเฟรชช่องที่กำลังพิมพ์ */
 function updateLiveEvaluations() {
+  refreshScoreMissing();
   // หาบล็อกการประเมินทั้งหมดที่แสดงอยู่บนหน้าจอ
   const evalBoxes = document.querySelectorAll("[data-eval-app]");
   

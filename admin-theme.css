@@ -482,7 +482,7 @@
 }
 .app-card.is-done.is-expanded{ opacity: .8; }
 .app-card.is-done:not(.is-expanded) .app-photo{ display: none; }
-.app-card.is-done:not(.is-expanded) .app-card-main > :not(.app-card-top):not(.app-position){ display: none; }
+.app-card.is-done:not(.is-expanded) .app-card-main > :not(.app-card-top):not(.app-position):not(.score-missing){ display: none; }
 .app-card.is-done:not(.is-expanded) .app-position{ margin-bottom: 0; }
 .done-toggle{ display: none; }
 .app-card.is-done .done-toggle{
@@ -917,3 +917,45 @@ details.app-message[open]::details-content{ height: auto; }
 .app-answers div{ display: flex; gap: 10px; flex-wrap: wrap; }
 .app-answers dt{ font-weight: 600; color: var(--text-1); min-width: 160px; }
 .app-answers dd{ margin: 0; color: var(--text-2); white-space: pre-wrap; }
+
+/* ---------- หน้า interview: ชื่อผู้สัมภาษณ์ในหัวเว็บ ---------- */
+.me-chip{
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 6px 12px; border-radius: 999px;
+  background: #eef2ff; color: #4338ca;
+  font-size: 0.88rem; white-space: nowrap; max-width: 220px;
+  overflow: hidden; text-overflow: ellipsis;
+}
+.me-chip[hidden]{ display: none; }
+.me-chip b{ overflow: hidden; text-overflow: ellipsis; }
+
+/* ---------- แจ้งเตือน: สัมภาษณ์แล้วแต่ยังไม่ได้ให้คะแนน ---------- */
+.score-missing-alert{
+  margin: 0 0 14px; padding: 12px 16px;
+  border: 1px solid #fca5a5; border-left: 5px solid #dc2626; border-radius: 12px;
+  background: #fef2f2; color: #991b1b; font-size: 0.92rem;
+}
+.score-missing-alert[hidden]{ display: none; }
+.score-missing-list{ display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.score-missing-list button{
+  padding: 4px 12px; border-radius: 999px;
+  border: 1px solid #fca5a5; background: #fff; color: #b91c1c;
+  font: inherit; font-size: 0.85rem; font-weight: 600; cursor: pointer;
+}
+.score-missing-list button:hover{ background: #fee2e2; }
+.score-missing{
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
+  margin: 8px 0 4px; padding: 8px 12px;
+  border-radius: 10px; background: #fee2e2; color: #b91c1c;
+  font-size: 0.9rem; font-weight: 700;
+}
+.score-missing .btn{ background: #dc2626; color: #fff; border-color: #dc2626; }
+.score-missing .btn:hover{ background: #b91c1c; }
+/* การ์ดที่ยังต้องให้คะแนน: ไม่จางมาก + ขอบแดง เพื่อให้สังเกตเห็น */
+.app-card.needs-score{ border: 2px solid #f87171; }
+.app-card.is-done.needs-score{ opacity: .95; filter: none; }
+
+/* ปุ่มดูผู้สมัครทั้งหมด (ล่างสุดของหน้า interview) */
+.show-all-wrap{ display: flex; justify-content: center; margin: 22px 0 8px; }
+.show-all-wrap[hidden]{ display: none; }
+.show-all-wrap .btn{ padding: 12px 22px; }

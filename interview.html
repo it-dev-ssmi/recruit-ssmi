@@ -137,7 +137,7 @@
 
   @media print {
     .site-header, .site-footer, .panel-toolbar, #apps-filter-bar, .no-print,
-    .view-tabs, .view-bar, .iv-days, .queue-now, .queue-end, .rank-check, .eval-block { display: none !important; }
+    .view-tabs, .view-bar, .iv-days, .queue-now, .queue-end, .score-missing-alert, .score-missing, .show-all-wrap, .rank-check, .eval-block { display: none !important; }
     .app-card, .rank-card { break-inside: avoid; page-break-inside: avoid; }
     .rank-card.print-skip { display: none !important; }
     .rank-detail[open] > summary { display: none; }
@@ -160,6 +160,8 @@
       <nav class="header-nav">
         <a href="index.html" class="nav-link nav-link--muted" target="_blank">ເບິ່ງໜ້າເວັບ ↗</a>
         <button class="btn btn--ghost btn--sm" id="logout-btn" hidden>ອອກຈາກລະບົບ</button>
+        <span class="me-chip" id="me-chip" title="ຊື່ນີ້ຈະສະແດງໃນຕາຕະລາງຄະແນນ — ຕິດຕໍ່ admin ຖ້າຕ້ອງການປ່ຽນ" hidden>
+          👤 <b id="my-name"></b></span>
       </nav>
     </div>
   </header>
@@ -205,8 +207,6 @@
           <h1>ໃຫ້ຄະແນນຜູ້ສະໝັກ</h1>
           <p class="settings-sub">ບ່ອນໃຫ້ຄະແນນ/ປະເມີນຜ່ານ-ບໍ່ຜ່ານ ແລະ ສະແດງຄະແນນລວມ
           <br>ຜູ້ໃຊ້: <b id="viewer-email"></b> <span id="viewer-role" class="app-status"></span></p>
-          <p class="me-name">👤 ຜູ້ສຳພາດ: <b id="my-name"></b>
-            <span class="me-name-note">(ຊື່ນີ້ຈະສະແດງໃນຕາຕະລາງຄະແນນ — ຕິດຕໍ່ admin ຖ້າຕ້ອງການປ່ຽນ)</span></p>
         </div>
 
         <!-- ແທັບ + ປຸ່ມ ຢູ່ແຖວດຽວກັນ -->
@@ -260,8 +260,11 @@
         <div class="panel-toolbar apps-only">
           <span class="form-status" id="apps-filter-summary" role="status"></span>
           <button type="button" class="btn btn--ghost btn--sm" id="clear-filters-btn">ລ້າງຕົວກອງ</button>
-          <button type="button" class="btn btn--primary btn--sm" id="show-all-btn">👥 ສະແດງຜູ້ສະໝັກທັງໝົດ</button>
+          <button type="button" class="btn btn--ghost btn--sm" id="show-queue-btn" hidden>📋 ກັບໄປສະແດງສະເພາະຄິວ</button>
         </div>
+
+        <!-- ແຈ້ງເຕືອນສີແດງ: ຜູ້ສະໝັກທີ່ສຳພາດແລ້ວ ແຕ່ທ່ານຍັງບໍ່ໄດ້ໃຫ້ຄະແນນ -->
+        <div id="score-missing-alert" class="score-missing-alert" role="alert" hidden></div>
 
         <!-- ປ້າຍຄິວ: ຕອນນີ້ຮອດໃຜ / ຖັດໄປ (Realtime ຈາກແທັບ "ລຳດັບສຳພາດ" ຂອງ admin) -->
         <!-- ເລືອກວັນສຳພາດ (ຖ້າມີຫຼາຍວັນ) -->
@@ -273,6 +276,11 @@
         </div>
         <!-- ສະແດງເມື່ອສຳພາດຄົບທຸກຄິວແລ້ວ -->
         <div id="queue-end" class="queue-end" hidden></div>
+
+        <!-- ປຸ່ມເບິ່ງຜູ້ສະໝັກທັງໝົດ (ຢູ່ລຸ່ມສຸດ — ໃຊ້ຫຼັງສຳພາດໝົດຄິວ) -->
+        <div class="show-all-wrap apps-only">
+          <button type="button" class="btn btn--primary" id="show-all-btn">👥 ສະແດງຜູ້ສະໝັກທັງໝົດ</button>
+        </div>
 
         <!-- ===== ແທັບຜົນຄະແນນລວມ ===== -->
         <div id="scores-panel" hidden>
