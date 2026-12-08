@@ -244,98 +244,49 @@
 
           <div id="tab-settings" class="tab-panel" hidden>
 
+            <!-- ແທັບຍ່ອຍຂອງ "ຕັ້ງຄ່າ" — ສະແດງເທື່ອລະສ່ວນ -->
+            <nav class="subtabs" role="tablist" aria-label="ໝວດການຕັ້ງຄ່າ">
+              <button type="button" class="subtab-btn is-active" data-subtab="users">👤 ຈັດການຜູ້ໃຊ້</button>
+              <button type="button" class="subtab-btn" data-subtab="form">📝 ຟອມສະໝັກງານ</button>
+              <button type="button" class="subtab-btn" data-subtab="criteria">⭐ ຫົວຂໍ້ຄະແນນສຳພາດ</button>
+              <button type="button" class="subtab-btn" data-subtab="notify">✉️ ອີເມວແຈ້ງເຕືອນ</button>
+            </nav>
+
             <!-- 1. ບັນຊີຜູ້ໃຊ້ງານລະບົບ (admin / ຜູ້ສຳພາດ) -->
-            <div class="settings-block">
+            <div class="settings-block" data-subpanel="users">
               <h3>ບັນຊີຜູ້ໃຊ້ງານລະບົບ</h3>
               <p class="settings-sub">ກຳນົດວ່າໃຜເປັນ <b>ຜູ້ດູແລລະບົບ</b> (ແກ້ໄຂໄດ້ທຸກຢ່າງ) ແລະ ໃຜເປັນ
               <b>ຜູ້ສຳພາດ</b> (ເບິ່ງໃບສະໝັກຢ່າງດຽວ ຜ່ານ interview.html)
               <br>⚠️ ບັນຊີທີ່ບໍ່ຢູ່ໃນລາຍການນີ້ ຈະເຂົ້າລະບົບບໍ່ໄດ້ (ລວມທັງບັນຊີ Google) — ຜູ້ທີ່ຈະໃຊ້ Google ໃຫ້ສ້າງບັນຊີດ້ວຍອີເມວ Gmail ຂອງເຂົາກ່ອນ</p>
 
-              <!-- ສ້າງບັນຊີໃໝ່ໄດ້ໃນນີ້ເລີຍ ບໍ່ຕ້ອງເຂົ້າ Firebase Console -->
-              <div class="staff-create-box">
-                <h4>ສ້າງບັນຊີໃໝ່</h4>
-                <p class="settings-sub">ໃສ່ອີເມວ ແລະ ລະຫັດຜ່ານ ລະບົບຈະສ້າງບັນຊີ ແລະ ກຳນົດບົດບາດໃຫ້ພ້ອມກັນເລີຍ
-                — ແລ້ວແຈ້ງອີເມວ/ລະຫັດຜ່ານໃຫ້ເຈົ້າຂອງບັນຊີໄປລ໋ອກອິນ</p>
-                <div class="field-grid">
-                  <label class="field">
-                    <span>ອີເມວ <em>*</em></span>
-                    <input type="email" id="new-user-email" placeholder="somchai@ssmilaos.com" autocomplete="off">
-                  </label>
-                  <label class="field">
-                    <span>ລະຫັດຜ່ານ (ຢ່າງໜ້ອຍ 6 ຕົວ) <em>*</em></span>
-                    <input type="text" id="new-user-password" placeholder="ເຊັ່ນ Ssmi@2026" autocomplete="off">
-                  </label>
-                </div>
-                <div class="field-grid">
-                  <label class="field">
-                    <span>ຊື່ຜູ້ໃຊ້ (ສະແດງໃນຕາຕະລາງຄະແນນ)</span>
-                    <input type="text" id="new-user-name" placeholder="ທ້າວ ສົມໄຊ ພົມມະວົງ" autocomplete="off">
-                  </label>
-                  <label class="field">
-                    <span>ບົດບາດ</span>
-                    <select id="new-user-role">
-                      <option value="interviewer">ຜູ້ສຳພາດ — ເບິ່ງໃບສະໝັກຢ່າງດຽວ</option>
-                      <option value="admin">ຜູ້ດູແລລະບົບ — ແກ້ໄຂໄດ້ທຸກຢ່າງ</option>
-                    </select>
-                  </label>
-                </div>
-                <div class="form-actions">
-                  <button type="button" class="btn btn--primary" id="create-user-btn">+ ສ້າງບັນຊີ</button>
-                  <span class="form-status" id="create-user-status" role="status"></span>
-                </div>
+              <div class="staff-toolbar">
+                <input type="search" id="staff-search" class="staff-search" placeholder="🔍 ຄົ້ນຫາຊື່ / ອີເມວ / UID...">
+                <select id="staff-role-filter" class="staff-select" aria-label="ກອງຕາມບົດບາດ">
+                  <option value="">ທຸກບົດບາດ</option>
+                  <option value="admin">ຜູ້ດູແລລະບົບ</option>
+                  <option value="interviewer">ຜູ້ສຳພາດ</option>
+                </select>
+                <select id="staff-page-size" class="staff-select" aria-label="ຈຳນວນຕໍ່ໜ້າ">
+                  <option value="5">5 / ໜ້າ</option>
+                  <option value="10" selected>10 / ໜ້າ</option>
+                  <option value="20">20 / ໜ້າ</option>
+                </select>
+                <button type="button" class="btn btn--primary" id="open-add-user-btn">+ ເພີ່ມຜູ້ໃຊ້</button>
               </div>
-
-              <h4 class="staff-manual-head" id="staff-form-head">ຫຼື ຜູກບົດບາດໃຫ້ບັນຊີທີ່ມີຢູ່ແລ້ວ (ໃສ່ UID ດ້ວຍມື)</h4>
-              <form id="staff-form" novalidate>
-                <div class="field-grid">
-                  <label class="field">
-                    <span>User UID <em>*</em></span>
-                    <input type="text" id="staff-uid" placeholder="ເຊັ່ນ 8f2Kd9...">
-                  </label>
-                  <label class="field" id="staff-email-wrap" hidden>
-                    <span>ອີເມວ (ແກ້ໄຂບໍ່ໄດ້)</span>
-                    <input type="text" id="staff-email" readonly>
-                  </label>
-                  <label class="field">
-                    <span>ຊື່ຜູ້ໃຊ້ (ສະແດງໃນຕາຕະລາງຄະແນນ)</span>
-                    <input type="text" id="staff-name" placeholder="ທ້າວ ສົມໄຊ ພົມມະວົງ">
-                  </label>
-                </div>
-                <div class="field-grid">
-                  <label class="field">
-                    <span>ບົດບາດ</span>
-                    <select id="staff-role">
-                      <option value="interviewer">ຜູ້ສຳພາດ — ເບິ່ງໃບສະໝັກຢ່າງດຽວ</option>
-                      <option value="admin">ຜູ້ດູແລລະບົບ — ແກ້ໄຂໄດ້ທຸກຢ່າງ</option>
-                    </select>
-                  </label>
-                  <div class="field">
-                    <span>&nbsp;</span>
-                    <button type="submit" class="btn btn--primary" id="staff-save-btn">ບັນທຶກບັນຊີ</button>
-                    <button type="button" class="btn btn--ghost" id="staff-cancel-btn" hidden>ຍົກເລີກ</button>
-                  </div>
-                </div>
-                <div class="form-actions">
-                  <span class="form-status" id="staff-status" role="status"></span>
-                </div>
-              </form>
+              <span class="form-status" id="staff-list-status" role="status"></span>
               <div id="staff-list"><!-- rendered by admin.js --></div>
+              <div class="staff-pager" id="staff-pager"></div>
             </div>
 
             <!-- 1.5 ຫົວຂໍ້ໃຫ້ຄະແນນສຳພາດ -->
-            <div class="settings-block">
+            <div class="settings-block" data-subpanel="criteria" hidden>
               <h3>ຫົວຂໍ້ໃຫ້ຄະແນນຕອນສຳພາດ</h3>
               <p class="settings-sub">ຫົວຂໍ້ເຫຼົ່ານີ້ຈະໄປສະແດງໃນໜ້າຜູ້ສຳພາດ (interview.html) ໃຫ້ຄະແນນຕໍ່ຫົວຂໍ້ (0–5 ຫຼື ບໍ່ຜ່ານ/ພິຈາລະນາ/ຜ່ານ ຕາມທີ່ເລືອກດ້ານລຸ່ມ)
               ພ້ອມກ່ອງຄຳເຫັນຂອງແຕ່ລະຫົວຂໍ້
               <br>ເພີ່ມ / ລຶບ / ຈັດລຳດັບໄດ້ຕາມຕ້ອງການ — ແນະນຳ 4–6 ຫົວຂໍ້
               <br>⚠️ ຖ້າລຶບຫົວຂໍ້ທີ່ໃຫ້ຄະແນນໄປແລ້ວ ຄະແນນເກົ່າຂອງຫົວຂໍ້ນັ້ນຈະບໍ່ຖືກນຳມາຄິດອີກ</p>
-              <label class="field" style="max-width:420px;margin-bottom:12px">
-                <span>ຮູບແບບການໃຫ້ຄະແນນ</span>
-                <select id="criteria-scale">
-                  <option value="rank5">ຈັດອັນດັບ 0–5 ຄະແນນ</option>
-                  <option value="pass3">0 = ບໍ່ຜ່ານ · 1 = ພິຈາລະນາ · 2 = ຜ່ານ</option>
-                </select>
-              </label>
+              <p class="settings-sub">🎯 ແຕ່ລະຫົວຂໍ້ເລືອກ <b>ຮູບແບບການໃຫ້ຄະແນນ</b> ຂອງຕົວເອງໄດ້
+              (ເຊັ່ນ ບຸກຄະລິກ = 1–5, ຕັດສິນສຸດທ້າຍ = ບໍ່ຜ່ານ/ພິຈາລະນາ/ຜ່ານ) — ຄະແນນສະເລ່ຍລວມຈະຄິດເປັນ %</p>
               <div class="panel-toolbar">
                 <button type="button" class="btn btn--primary" id="add-criterion-btn">+ ເພີ່ມຫົວຂໍ້</button>
                 <button type="button" class="btn btn--ghost" id="save-criteria-btn">ບັນທຶກຫົວຂໍ້ຄະແນນ</button>
@@ -345,7 +296,7 @@
             </div>
 
             <!-- 2. ส่วนตั้งค่าอีเมลแจ้งเตือน -->
-            <div class="settings-block">
+            <div class="settings-block" data-subpanel="notify" hidden>
               <h3>ອີເມວທີ່ແຈ້ງເຕືອນເວລາມີໃບສະໝັກໃໝ່</h3>
               <p class="settings-sub">ເມື່ອມີຄົນສົ່ງໃບສະໝັກ ລະບົບຈະສົ່ງອີເມວແຈ້ງໄປຫາທີ່ຢູ່ເຫຼົ່ານີ້ (1 ແຖວ = 1 ອີເມວ)
               — ຕ້ອງຕິດຕັ້ງ Extension "Trigger Email from Firestore" ກ່ອນ ອີເມວຈຶ່ງຈະຖືກສົ່ງແທ້ (ເບິ່ງ README)</p>
@@ -362,8 +313,8 @@
               </form>
             </div>
 
-            <!-- 3. ส่วนเพิ่มช่องกรอกฟอร์มแบบ Custom (อันนี้แหละที่หายไป!) -->
-            <div class="settings-block">
+            <!-- 3. ຊ່ອງກອກໃນຟອມສະໝັກງານ -->
+            <div class="settings-block" data-subpanel="form" hidden>
               <h3>ຊ່ອງກອກໃນຟອມສະໝັກງານ</h3>
               <p class="settings-sub">ຟອມສະໝັກງານທັງໝົດຖືກສ້າງຈາກລາຍການລຸ່ມນີ້ — ເພີ່ມ / ລຶບ / ຈັດລຳດັບ / ປ່ຽນຊື່ 2 ພາສາ
               ໄດ້ໝົດ ໂດຍບໍ່ຕ້ອງແກ້ໂຄດ (ເຊັ່ນ ຢາກເພີ່ມ "ຊື່-ນາມສະກຸນ ພາສາອັງກິດ" ກໍ່ກົດ "+ ເພີ່ມຊ່ອງກອກ" ໄດ້ເລີຍ)
@@ -381,6 +332,9 @@
                 <!-- ปุ่มเพิ่มช่องอยู่ตรงนี้ครับ -->
                 <button type="button" class="btn btn--primary" id="add-form-field-btn">+ ເພີ່ມຊ່ອງກອກ</button>
                 <button type="button" class="btn btn--ghost" id="save-form-fields-btn">ບັນທຶກຟອມ</button>
+                <button type="button" class="btn btn--ghost" id="preview-form-btn">👁 ສະແດງຕົວຢ່າງຟອມ</button>
+                <button type="button" class="btn btn--ghost btn--sm" id="ff-expand-all">ກາງທັງໝົດ</button>
+                <button type="button" class="btn btn--ghost btn--sm" id="ff-collapse-all">ພັບທັງໝົດ</button>
                 <span class="form-status" id="form-fields-status" role="status"></span>
               </div>
               <div id="form-fields-container"><!-- rendered by admin.js --></div>
@@ -468,16 +422,120 @@
             <div class="panel-toolbar">
               <span class="form-status" id="apps-filter-summary" role="status"></span>
               <button type="button" class="btn btn--ghost btn--sm" id="clear-filters-btn">ລ້າງຕົວກອງ</button>
+              <select id="apps-page-size" class="staff-select" aria-label="ຈຳນວນຕໍ່ໜ້າ">
+                <option value="5">5 / ໜ້າ</option>
+                <option value="10" selected>10 / ໜ້າ</option>
+                <option value="20">20 / ໜ້າ</option>
+                <option value="50">50 / ໜ້າ</option>
+              </select>
             </div>
             <div id="apps-list" class="apps-list">
               <!-- rendered by admin.js -->
             </div>
+            <div id="apps-pager" class="apps-pager"></div>
           </div>
         </div>
 
       </div>
     </section>
   </main>
+
+
+  <!-- ================= STAFF (ເພີ່ມ / ແກ້ໄຂຜູ້ໃຊ້) MODAL ================= -->
+  <div id="staff-overlay" class="overlay" hidden>
+    <div class="modal modal--wide" role="dialog" aria-modal="true" aria-labelledby="staff-modal-title">
+      <button class="modal-close" id="staff-close" aria-label="ປິດ">✕</button>
+      <div class="modal-head">
+        <p class="modal-eyebrow">ບັນຊີຜູ້ໃຊ້</p>
+        <h2 id="staff-modal-title">ເພີ່ມຜູ້ໃຊ້ໃໝ່</h2>
+      </div>
+              <!-- ສ້າງບັນຊີໃໝ່ໄດ້ໃນນີ້ເລີຍ ບໍ່ຕ້ອງເຂົ້າ Firebase Console -->
+              <div class="staff-create-box" id="staff-create-section">
+                <h4>ສ້າງບັນຊີໃໝ່</h4>
+                <p class="settings-sub">ໃສ່ອີເມວ ແລະ ລະຫັດຜ່ານ ລະບົບຈະສ້າງບັນຊີ ແລະ ກຳນົດບົດບາດໃຫ້ພ້ອມກັນເລີຍ
+                — ແລ້ວແຈ້ງອີເມວ/ລະຫັດຜ່ານໃຫ້ເຈົ້າຂອງບັນຊີໄປລ໋ອກອິນ</p>
+                <div class="field-grid">
+                  <label class="field">
+                    <span>ອີເມວ <em>*</em></span>
+                    <input type="email" id="new-user-email" placeholder="somchai@ssmilaos.com" autocomplete="off">
+                  </label>
+                  <label class="field">
+                    <span>ລະຫັດຜ່ານ (ຢ່າງໜ້ອຍ 6 ຕົວ) <em>*</em></span>
+                    <input type="text" id="new-user-password" placeholder="ເຊັ່ນ Ssmi@2026" autocomplete="off">
+                  </label>
+                </div>
+                <div class="field-grid">
+                  <label class="field">
+                    <span>ຊື່ຜູ້ໃຊ້ (ສະແດງໃນຕາຕະລາງຄະແນນ)</span>
+                    <input type="text" id="new-user-name" placeholder="ທ້າວ ສົມໄຊ ພົມມະວົງ" autocomplete="off">
+                  </label>
+                  <label class="field">
+                    <span>ບົດບາດ</span>
+                    <select id="new-user-role">
+                      <option value="interviewer">ຜູ້ສຳພາດ — ເບິ່ງໃບສະໝັກຢ່າງດຽວ</option>
+                      <option value="admin">ຜູ້ດູແລລະບົບ — ແກ້ໄຂໄດ້ທຸກຢ່າງ</option>
+                    </select>
+                  </label>
+                </div>
+                <div class="form-actions">
+                  <button type="button" class="btn btn--primary" id="create-user-btn">+ ສ້າງບັນຊີ</button>
+                  <span class="form-status" id="create-user-status" role="status"></span>
+                </div>
+              </div>
+
+              <details class="staff-manual" id="staff-manual">
+              <summary><h4 class="staff-manual-head" id="staff-form-head">ຫຼື ຜູກບົດບາດໃຫ້ບັນຊີທີ່ມີຢູ່ແລ້ວ (ໃສ່ UID ດ້ວຍມື)</h4></summary>
+              <form id="staff-form" novalidate>
+                <div class="field-grid">
+                  <label class="field">
+                    <span>User UID <em>*</em></span>
+                    <input type="text" id="staff-uid" placeholder="ເຊັ່ນ 8f2Kd9...">
+                  </label>
+                  <label class="field" id="staff-email-wrap" hidden>
+                    <span>ອີເມວ (ແກ້ໄຂບໍ່ໄດ້)</span>
+                    <input type="text" id="staff-email" readonly>
+                  </label>
+                  <label class="field">
+                    <span>ຊື່ຜູ້ໃຊ້ (ສະແດງໃນຕາຕະລາງຄະແນນ)</span>
+                    <input type="text" id="staff-name" placeholder="ທ້າວ ສົມໄຊ ພົມມະວົງ">
+                  </label>
+                </div>
+                <div class="field-grid">
+                  <label class="field">
+                    <span>ບົດບາດ</span>
+                    <select id="staff-role">
+                      <option value="interviewer">ຜູ້ສຳພາດ — ເບິ່ງໃບສະໝັກຢ່າງດຽວ</option>
+                      <option value="admin">ຜູ້ດູແລລະບົບ — ແກ້ໄຂໄດ້ທຸກຢ່າງ</option>
+                    </select>
+                  </label>
+                  <div class="field">
+                    <span>&nbsp;</span>
+                    <button type="submit" class="btn btn--primary" id="staff-save-btn">ບັນທຶກບັນຊີ</button>
+                    <button type="button" class="btn btn--ghost" id="staff-cancel-btn" hidden>ຍົກເລີກ</button>
+                  </div>
+                </div>
+                <div class="form-actions">
+                  <span class="form-status" id="staff-status" role="status"></span>
+                </div>
+              </form>
+              </details>
+    </div>
+  </div>
+
+  <!-- ================= FORM PREVIEW MODAL ================= -->
+  <div id="form-preview-overlay" class="overlay form-preview-overlay" hidden>
+    <div class="form-preview-frame-wrap" role="dialog" aria-modal="true" aria-label="ຕົວຢ່າງຟອມສະໝັກງານ">
+      <div class="form-preview-bar">
+        <span>👁 ຕົວຢ່າງຟອມ — ສິ່ງທີ່ຜູ້ສະໝັກຈະເຫັນ (ຍັງບໍ່ໄດ້ບັນທຶກ ກໍ່ເບິ່ງໄດ້)</span>
+        <div class="form-preview-devices">
+          <button type="button" class="is-active" data-preview-width="100%">💻 ຄອມ</button>
+          <button type="button" data-preview-width="400px">📱 ມືຖື</button>
+        </div>
+        <button type="button" class="btn btn--ghost btn--sm" id="form-preview-close">✕ ປິດ</button>
+      </div>
+      <iframe id="form-preview-frame" title="ຕົວຢ່າງຟອມສະໝັກງານ"></iframe>
+    </div>
+  </div>
 
   <!-- ================= DEPARTMENT EDIT MODAL ================= -->
   <div id="dept-overlay" class="overlay" hidden>

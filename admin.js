@@ -216,6 +216,23 @@ document.querySelectorAll(".tab-btn").forEach(btn => {
   });
 });
 
+/* ---------- ແທັບຍ່ອຍໃນ "ຕັ້ງຄ່າ" (ຈື່ແທັບຍ່ອຍລ່າສຸດໄວ້ໃນ browser ນີ້) ---------- */
+function showSettingsSubtab(name){
+  const btns = [...document.querySelectorAll("[data-subtab]")];
+  if(!btns.some(b => b.dataset.subtab === name)) name = btns[0]?.dataset.subtab;
+  btns.forEach(b => {
+    const on = b.dataset.subtab === name;
+    b.classList.toggle("is-active", on);
+    b.setAttribute("aria-selected", on ? "true" : "false");
+  });
+  document.querySelectorAll("[data-subpanel]").forEach(p => { p.hidden = p.dataset.subpanel !== name; });
+  try { localStorage.setItem("ssmi-admin-settings-subtab", name); } catch (err){}
+}
+document.querySelectorAll("[data-subtab]").forEach(btn =>
+  btn.addEventListener("click", () => showSettingsSubtab(btn.dataset.subtab)));
+try { showSettingsSubtab(localStorage.getItem("ssmi-admin-settings-subtab") || "users"); }
+catch (err){ showSettingsSubtab("users"); }
+
 /* ==========================================================================
    DEPARTMENTS — โหลด / เพิ่ม / แก้ไข / ลบ / จัดลำดับ
    ========================================================================== */
@@ -1101,15 +1118,45 @@ function renderAttachmentLinks(a){
   return links.length ? links.join("") : `<span class="app-nolink">ບໍ່ມີໄຟລ໌ແນບ</span>`;
 }
 
+/* ແບ່ງໜ້າ — ວາດບັດ (ແລະ ໂຫຼດຮູບ) ສະເພາະໜ້າທີ່ເບິ່ງຢູ່ */
+const appPaging = { page: 1, size: 10, sig: "" };
+
+function renderAppsPager(total, pages){
+  const pager = $("apps-pager");
+  if(pages <= 1){ pager.innerHTML = ""; return; }
+  const p = appPaging.page;
+  /* ສະແດງເລກໜ້າຮອບໆໜ້າປັດຈຸບັນ: 1 … 4 5 [6] 7 8 … 20 */
+  const nums = [...new Set([1, p - 2, p - 1, p, p + 1, p + 2, pages])]
+    .filter(n => n >= 1 && n <= pages).sort((a, b) => a - b);
+  let html = `<button type="button" class="btn btn--ghost btn--sm" data-app-page="${p - 1}" ${p <= 1 ? "disabled" : ""}>‹ ກ່ອນໜ້າ</button>`;
+  nums.forEach((n, i) => {
+    if(i && n - nums[i - 1] > 1) html += `<span class="apps-pager-gap">…</span>`;
+    html += `<button type="button" class="apps-pager-num ${n === p ? "is-active" : ""}" data-app-page="${n}">${n}</button>`;
+  });
+  html += `<button type="button" class="btn btn--ghost btn--sm" data-app-page="${p + 1}" ${p >= pages ? "disabled" : ""}>ຖັດໄປ ›</button>`;
+  pager.innerHTML = html;
+}
+
 function renderApplications(){
   const listEl = $("apps-list");
-  const list = filteredApplications();
+  const allList = filteredApplications();
   const hasFilter = appFilters.branch || appFilters.dept || appFilters.status || appFilters.cond || appFilters.q.trim();
+
+  /* ປ່ຽນຕົວກອງ / ການຮຽງ / ໝວດ → ກັບໄປໜ້າ 1 (ປ່ຽນສະຖານະໃບດຽວ ບໍ່ເດັ້ງໜ້າ) */
+  const sig = JSON.stringify(appFilters);
+  if(sig !== appPaging.sig){ appPaging.sig = sig; appPaging.page = 1; }
+  const pages = Math.max(1, Math.ceil(allList.length / appPaging.size));
+  appPaging.page = Math.min(Math.max(1, appPaging.page), pages);
+  const from = (appPaging.page - 1) * appPaging.size;
+  const list = allList.slice(from, from + appPaging.size);
+  renderAppsPager(allList.length, pages);
 
   const base = viewApps();
   const archivedView = appFilters.view === "archived";
   $("apps-filter-summary").textContent = base.length
-    ? `ສະແດງ ${list.length} ຈາກທັງໝົດ ${base.length} ໃບສະໝັກ${archivedView ? "ທີ່ຍົກເລີກແລ້ວ" : ""}`
+    ? (allList.length
+        ? `ສະແດງ ${from + 1}–${from + list.length} ຈາກ ${allList.length}${allList.length !== base.length ? ` (ທັງໝົດ ${base.length})` : ""} ໃບສະໝັກ${archivedView ? "ທີ່ຍົກເລີກແລ້ວ" : ""}`
+        : `ສະແດງ 0 ຈາກທັງໝົດ ${base.length} ໃບສະໝັກ`)
     : "";
 
   if(!base.length){
@@ -1352,6 +1399,18 @@ document.querySelectorAll("[data-app-view]").forEach(btn => btn.addEventListener
 }));
 $("filter-search").addEventListener("input",  e => { appFilters.q      = e.target.value; renderApplications(); });
 $("sort-apps").addEventListener("change",     e => { appFilters.sort   = e.target.value; renderApplications(); });
+$("apps-page-size").addEventListener("change", e => {
+  appPaging.size = Number(e.target.value) || 10;
+  appPaging.page = 1;
+  renderApplications();
+});
+$("apps-pager").addEventListener("click", e => {
+  const b = e.target.closest("[data-app-page]");
+  if(!b || b.disabled) return;
+  appPaging.page = Number(b.dataset.appPage) || 1;
+  renderApplications();
+  $("apps-filter-summary").scrollIntoView({ behavior: "smooth", block: "start" });
+});
 /* ==========================================================================
    ລຳດັບສຳພາດ — ລາກວາງເພື່ອຈັດຄິວ (SortableJS)
    ບັນທຶກເປັນ applications/{id}.interviewOrder = 1, 2, 3 ... (ບໍ່ມີຊ່ອງວ່າງ ບໍ່ຊ້ຳ)
@@ -1791,7 +1850,9 @@ async function loadSettings(){
     // 2. นำข้อมูลหัวข้อคะแนนมาเตรียมแสดงผล
     const list = critSnap.exists() ? critSnap.data().criteria : null;
     interviewCriteria = (Array.isArray(list) && list.length) ? list : structuredClone(DEFAULT_CRITERIA);
-    $("criteria-scale").value = (critSnap.exists() && critSnap.data().scale === "pass3") ? "pass3" : "rank5";
+    /* ຫົວຂໍ້ເກົ່າທີ່ຍັງບໍ່ມີ scale ແຍກ → ໃຊ້ຮູບແບບລວມເກົ່າ (ຖ້າມີ) */
+    const legacyScale = (critSnap.exists() && CRIT_SCALES[critSnap.data().scale]) ? critSnap.data().scale : "rank5";
+    interviewCriteria = interviewCriteria.map(c => ({ ...c, scale: CRIT_SCALES[c.scale] ? c.scale : legacyScale }));
     renderCriteria();
 
   } catch (err){
@@ -1854,6 +1915,16 @@ $("notify-form").addEventListener("submit", async e => {
 
 /* ---------- ตัวสร้างฟอร์ม (จัดการทุกช่อง รวมช่องระบบ) ---------- */
 const formFieldsContainer = $("form-fields-container");
+/* ຊ່ອງທີ່ກາງຢູ່ (ຈື່ດ້ວຍ id ເພື່ອບໍ່ໃຫ້ພັບເອງຕອນຍ້າຍ/ລຶບ/ເພີ່ມ) */
+const openFieldIds = new Set();
+const fieldKeyOf = (f, idx) => f.id || "idx" + idx;
+
+/* ແຖວສະຫຼຸບຂອງ 1 ຊ່ອງ (ສະແດງຕອນພັບ) */
+function fieldHeadMeta(f){
+  const typeLabel = ALL_FIELD_TYPES.find(t => t.value === f.type)?.label || f.type;
+  return [typeLabel, `ໜ້າທີ ${Number(f.step) || 1}`, f.required || f.core ? "ບັງຄັບກອກ" : "ບໍ່ບັງຄັບ",
+    f.core ? "ຊ່ອງລະບົບ" : ""].filter(Boolean).join(" · ");
+}
 
 function fieldBlockHtml(f, idx, total){
   const isCore = !!f.core;
@@ -1861,20 +1932,25 @@ function fieldBlockHtml(f, idx, total){
     `<option value="${t.value}" ${t.value === f.type ? "selected" : ""}>${t.label}</option>`).join("");
   const isSelect = f.type === "select";
   const isFile = f.type === "file" || f.type === "image";
+  const open = openFieldIds.has(fieldKeyOf(f, idx));
   return `
-    <div class="position-edit-block form-field-block" data-idx="${idx}">
-      <div class="position-edit-head">
-        <span class="position-edit-label">
-          ຊ່ອງທີ ${idx + 1}${isCore ? ` · ຊ່ອງລະບົບ (${escapeHtml(CORE_TITLE[f.core] || f.core)})` : ""}
-        </span>
-        <div class="field-block-actions">
-          <button type="button" class="btn btn--ghost btn--sm" data-ff-move="up" ${idx === 0 ? "disabled" : ""}>↑</button>
-          <button type="button" class="btn btn--ghost btn--sm" data-ff-move="down" ${idx === total - 1 ? "disabled" : ""}>↓</button>
-          ${isCore
-            ? `<span class="form-status">ລຶບບໍ່ໄດ້</span>`
-            : `<button type="button" class="btn btn--danger btn--sm" data-ff-remove>ລຶບຊ່ອງນີ້</button>`}
+    <div class="position-edit-block form-field-block ${open ? "is-open" : ""}" data-idx="${idx}" data-fkey="${escapeHtml(fieldKeyOf(f, idx))}">
+      <div class="ff-head" data-ff-toggle role="button" tabindex="0" aria-expanded="${open}">
+        <span class="ff-num">${idx + 1}</span>
+        <div class="ff-head-main">
+          <b class="ff-head-title">${escapeHtml(f.label_la || f.label || "(ຍັງບໍ່ໄດ້ຕັ້ງຊື່)")}</b>
+          <span class="ff-head-meta">${escapeHtml(fieldHeadMeta(f))}</span>
         </div>
+        <div class="field-block-actions">
+          <button type="button" class="btn btn--ghost btn--sm" data-ff-move="up" ${idx === 0 ? "disabled" : ""} title="ເລື່ອນຂຶ້ນ">↑</button>
+          <button type="button" class="btn btn--ghost btn--sm" data-ff-move="down" ${idx === total - 1 ? "disabled" : ""} title="ເລື່ອນລົງ">↓</button>
+          ${isCore
+            ? `<span class="ff-locked" title="ຊ່ອງລະບົບ ລຶບບໍ່ໄດ້">🔒</span>`
+            : `<button type="button" class="btn btn--danger btn--sm" data-ff-remove title="ລຶບຊ່ອງນີ້">ລຶບ</button>`}
+        </div>
+        <span class="ff-chevron" aria-hidden="true">▾</span>
       </div>
+      <div class="ff-body"><div class="ff-body-inner">
 
       <div class="field-grid">
         <label class="field">
@@ -1927,6 +2003,7 @@ function fieldBlockHtml(f, idx, total){
         <span>ຕົວເລືອກ (1 ແຖວ = 1 ຕົວເລືອກ) — ໃຊ້ກັບປະເພດ "ຕົວເລືອກ" ເທົ່ານັ້ນ</span>
         <textarea class="ff-options" rows="3">${escapeHtml((f.options || []).join("\n"))}</textarea>
       </label>
+      </div></div>
     </div>
   `;
 }
@@ -1961,6 +2038,31 @@ function renderFormFields(){
       block.querySelector(".ff-options-wrap").hidden = v !== "select";
       block.querySelector(".ff-placeholder-wrap").hidden = (v === "select" || v === "file" || v === "image");
     });
+    /* ກົດແຖວຫົວ = ກາງ/ພັບ (ສະໄລ້) — ຍົກເວັ້ນກົດປຸ່ມ ↑ ↓ ລຶບ */
+    const head = block.querySelector("[data-ff-toggle]");
+    const toggle = () => {
+      const open = block.classList.toggle("is-open");
+      head.setAttribute("aria-expanded", open);
+      if(open) openFieldIds.add(block.dataset.fkey); else openFieldIds.delete(block.dataset.fkey);
+    };
+    head.addEventListener("click", e => { if(!e.target.closest("button")) toggle(); });
+    head.addEventListener("keydown", e => {
+      if((e.key === "Enter" || e.key === " ") && e.target === head){ e.preventDefault(); toggle(); }
+    });
+    /* ອັບເດດແຖວຫົວທັນທີທີ່ພິມ / ປ່ຽນ */
+    const refreshHead = () => {
+      const tmp = {
+        label_la: block.querySelector(".ff-label-la").value.trim(),
+        type: block.querySelector(".ff-type").value,
+        step: block.querySelector(".ff-step").value,
+        required: block.querySelector(".ff-required").checked,
+        core: formFields[idx]?.core
+      };
+      block.querySelector(".ff-head-title").textContent = tmp.label_la || "(ຍັງບໍ່ໄດ້ຕັ້ງຊື່)";
+      block.querySelector(".ff-head-meta").textContent = fieldHeadMeta(tmp);
+    };
+    block.querySelectorAll(".ff-label-la, .ff-type, .ff-step, .ff-required")
+      .forEach(el => el.addEventListener(el.tagName === "INPUT" && el.type === "text" ? "input" : "change", refreshHead));
   });
 }
 
@@ -1996,16 +2098,66 @@ $("step-titles").addEventListener("input", () => {
 
 $("add-form-field-btn").addEventListener("click", () => {
   collectFormFieldsFromDom();
+  const newId = "f" + Date.now().toString(36);
+  openFieldIds.add(newId);   // ຊ່ອງໃໝ່ ໃຫ້ກາງໄວ້ເລີຍ
   formFields.push({
-    id: "f" + Date.now().toString(36),
+    id: newId,
     core: null, label_la: "", label_en: "", label: "",
     type: "text", required: false, width: "half", placeholder: "", options: [],
     step: Math.max(1, ...formFields.map(f => Number(f.step) || 1), 1)
   });
   renderFormFields();
   const blocks = formFieldsContainer.querySelectorAll(".ff-label-la");
-  blocks[blocks.length - 1]?.focus();
+  const last = blocks[blocks.length - 1];
+  last?.closest(".form-field-block")?.scrollIntoView({ behavior: "smooth", block: "center" });
+  setTimeout(() => last?.focus({ preventScroll: true }), 300);
 });
+
+/* ກາງ / ພັບ ທຸກຊ່ອງ */
+$("ff-expand-all").addEventListener("click", () => {
+  formFieldsContainer.querySelectorAll(".form-field-block").forEach(b => {
+    b.classList.add("is-open"); openFieldIds.add(b.dataset.fkey);
+    b.querySelector("[data-ff-toggle]").setAttribute("aria-expanded", "true");
+  });
+});
+$("ff-collapse-all").addEventListener("click", () => {
+  formFieldsContainer.querySelectorAll(".form-field-block").forEach(b => {
+    b.classList.remove("is-open"); openFieldIds.delete(b.dataset.fkey);
+    b.querySelector("[data-ff-toggle]").setAttribute("aria-expanded", "false");
+  });
+});
+
+/* ສະແດງຕົວຢ່າງຟອມ — ສົ່ງຟອມທີ່ກຳລັງແກ້ (ຍັງບໍ່ໄດ້ບັນທຶກ) ໄປໜ້າເວັບສາທາລະນະ ໃນໂໝດ preview */
+const previewOverlay = $("form-preview-overlay");
+$("preview-form-btn").addEventListener("click", () => {
+  collectFormFieldsFromDom();
+  const titles = $("step-titles").value.split("\n").map(x => x.trim());
+  while(titles.length && !titles[titles.length - 1]) titles.pop();
+  try {
+    localStorage.setItem("ssmi-form-preview", JSON.stringify({ fields: normalizeFormFields(formFields), stepTitles: titles }));
+  } catch (err){
+    setStatus($("form-fields-status"), "ເປີດຕົວຢ່າງບໍ່ໄດ້ (browser ບລັອກ localStorage)", "err");
+    return;
+  }
+  $("form-preview-frame").src = "index.html?preview=form&t=" + Date.now();
+  previewOverlay.hidden = false;
+  document.body.style.overflow = "hidden";
+});
+function closeFormPreview(){
+  previewOverlay.hidden = true;
+  document.body.style.overflow = "";
+  $("form-preview-frame").src = "about:blank";
+}
+$("form-preview-close").addEventListener("click", closeFormPreview);
+previewOverlay.addEventListener("click", e => { if(e.target === previewOverlay) closeFormPreview(); });
+document.addEventListener("keydown", e => { if(e.key === "Escape" && !previewOverlay.hidden) closeFormPreview(); });
+window.addEventListener("message", e => {
+  if(e.origin === location.origin && e.data?.type === "ssmi-preview-close") closeFormPreview();
+});
+document.querySelectorAll("[data-preview-width]").forEach(btn => btn.addEventListener("click", () => {
+  document.querySelectorAll("[data-preview-width]").forEach(b => b.classList.toggle("is-active", b === btn));
+  $("form-preview-frame").style.maxWidth = btn.dataset.previewWidth;
+}));
 
 $("save-form-fields-btn").addEventListener("click", async () => {
   collectFormFieldsFromDom();
@@ -2062,6 +2214,13 @@ async function loadStaff(){
    หัวข้อให้คะแนนตอนสัมภาษณ์ (Interview Criteria)
    ========================================================================== */
 let interviewCriteria = [];
+/* ຮູບແບບການໃຫ້ຄະແນນ (ຕັ້ງແຍກແຕ່ລະຫົວຂໍ້) — ຕ້ອງກົງກັບ SCALES ໃນ interview.js */
+const CRIT_SCALES = {
+  rank5: "ຄະແນນ 0–5",
+  rate5: "ຄະແນນ 1–5",
+  pass3: "ບໍ່ຜ່ານ / ພິຈາລະນາ / ຜ່ານ"
+};
+
 const DEFAULT_CRITERIA = [
   { id: "c1", label_la: "ບຸກຄະລິກກະພາບ ແລະ ການສື່ສານ", label_en: "Personality & communication" },
   { id: "c2", label_la: "ຄວາມຮູ້ ແລະ ທັກສະໃນສາຍງານ",   label_en: "Knowledge & job skills" },
@@ -2092,6 +2251,13 @@ function criterionBlockHtml(c, idx, total){
           <input type="text" class="crit-label-en" value="${escapeHtml(c.label_en || "")}">
         </label>
       </div>
+      <label class="field crit-scale-field">
+        <span>ຮູບແບບການໃຫ້ຄະແນນຂອງຫົວຂໍ້ນີ້</span>
+        <select class="crit-scale">
+          ${Object.entries(CRIT_SCALES).map(([k, v]) =>
+            `<option value="${k}" ${(c.scale || "rank5") === k ? "selected" : ""}>${escapeHtml(v)}</option>`).join("")}
+        </select>
+      </label>
     </div>
   `;
 }
@@ -2137,7 +2303,8 @@ function collectCriteriaFromDom(){
       id: existing.id || "c" + Date.now().toString(36) + i,
       label_la: labelLa,
       label_en: block.querySelector(".crit-label-en").value.trim(),
-      label: labelLa
+      label: labelLa,
+      scale: CRIT_SCALES[block.querySelector(".crit-scale")?.value] ? block.querySelector(".crit-scale").value : "rank5"
     };
   });
 }
@@ -2146,7 +2313,7 @@ $("add-criterion-btn").addEventListener("click", () => {
   collectCriteriaFromDom();
   interviewCriteria.push({
     id: "c" + Date.now().toString(36),
-    label_la: "", label_en: "", label: ""
+    label_la: "", label_en: "", label: "", scale: "rate5"
   });
   renderCriteria();
   const blocks = criteriaContainer.querySelectorAll(".crit-label-la");
@@ -2161,9 +2328,8 @@ $("save-criteria-btn").addEventListener("click", async () => {
     return;
   }
   try {
-    const scale = $("criteria-scale").value === "pass3" ? "pass3" : "rank5";
-    await setDoc(doc(db, SETTINGS_COLLECTION, "interviewCriteria"), { criteria: interviewCriteria, scale }, { merge: true });
-    logAction("settings_criteria", `ແກ້ໄຂຫົວຂໍ້ຄະແນນ (${interviewCriteria.length} ຫົວຂໍ້ · ${scale === "pass3" ? "ບໍ່ຜ່ານ/ພິຈາລະນາ/ຜ່ານ" : "0–5"}): ${interviewCriteria.map(c => c.label_la).join(", ")}`,
+    await setDoc(doc(db, SETTINGS_COLLECTION, "interviewCriteria"), { criteria: interviewCriteria }, { merge: true });
+    logAction("settings_criteria", `ແກ້ໄຂຫົວຂໍ້ຄະແນນ (${interviewCriteria.length} ຫົວຂໍ້): ${interviewCriteria.map(c => `${c.label_la} [${CRIT_SCALES[c.scale] || c.scale}]`).join(", ")}`,
       { targetType: "settings", targetId: "interviewCriteria" });
     setStatus($("criteria-status"), `ບັນທຶກຮຽບຮ້ອຍ (${interviewCriteria.length} ຫົວຂໍ້)`, "ok");
     renderCriteria();
@@ -2173,15 +2339,48 @@ $("save-criteria-btn").addEventListener("click", async () => {
   }
 });
 
+/* ລາຍຊື່ຜູ້ໃຊ້: ຄົ້ນຫາ + ກອງບົດບາດ + ແບ່ງໜ້າ */
+const staffView = { q: "", role: "", page: 1, size: 10 };
+
+function filteredStaff(){
+  const q = staffView.q.trim().toLowerCase();
+  return staffList
+    .filter(st => !staffView.role || st.role === staffView.role)
+    .filter(st => !q || [st.name, st.email, st.uid].filter(Boolean).join(" ").toLowerCase().includes(q))
+    .sort((a, b) => (a.role || "").localeCompare(b.role || "")
+      || (a.name || a.email || "").localeCompare(b.name || b.email || ""));
+}
+
+function renderStaffPager(total, pages){
+  const pager = $("staff-pager");
+  if(total <= staffView.size){
+    pager.innerHTML = total ? `<span>ທັງໝົດ ${total} ຄົນ</span>` : "";
+    return;
+  }
+  pager.innerHTML = `
+    <button type="button" class="btn btn--ghost btn--sm" data-staff-page="prev" ${staffView.page <= 1 ? "disabled" : ""}>‹ ກ່ອນໜ້າ</button>
+    <span>ໜ້າ ${staffView.page} / ${pages} · ທັງໝົດ ${total} ຄົນ</span>
+    <button type="button" class="btn btn--ghost btn--sm" data-staff-page="next" ${staffView.page >= pages ? "disabled" : ""}>ຖັດໄປ ›</button>`;
+}
+
 function renderStaff(){
   const listEl = $("staff-list");
   if(!staffList.length){
     listEl.innerHTML = `<div class="admin-empty"><p>ຍັງບໍ່ໄດ້ກຳນົດບົດບາດໃຫ້ບັນຊີໃດເລີຍ</p>
-      <p class="admin-empty-sub">ຕອນນີ້ທຸກບັນຊີທີ່ລ໋ອກອິນໄດ້ ຈະເປັນຜູ້ດູແລລະບົບທັງໝົດ</p></div>`;
+      <p class="admin-empty-sub">ກົດ "+ ເພີ່ມຜູ້ໃຊ້" ເພື່ອສ້າງບັນຊີທຳອິດ</p></div>`;
+    renderStaffPager(0, 0);
     return;
   }
-  listEl.innerHTML = staffList
-    .sort((a, b) => (a.role || "").localeCompare(b.role || ""))
+  const all = filteredStaff();
+  const pages = Math.max(1, Math.ceil(all.length / staffView.size));
+  staffView.page = Math.min(Math.max(1, staffView.page), pages);
+  renderStaffPager(all.length, pages);
+  if(!all.length){
+    listEl.innerHTML = `<div class="admin-empty"><p>ບໍ່ພົບຜູ້ໃຊ້ທີ່ກົງກັບການຄົ້ນຫາ</p></div>`;
+    return;
+  }
+  listEl.innerHTML = all
+    .slice((staffView.page - 1) * staffView.size, staffView.page * staffView.size)
     .map(st => `
       <div class="dept-admin-card" data-uid="${escapeHtml(st.uid)}">
         <div class="dept-admin-main">
@@ -2207,7 +2406,7 @@ function renderStaff(){
     card.querySelector("[data-staff-edit]").addEventListener("click", () => startEditStaff(st));
     card.querySelector("[data-staff-remove]").addEventListener("click", async () => {
       if(uid === auth.currentUser?.uid){
-        setStatus($("staff-status"), "ລຶບບັນຊີຂອງຕົວເອງບໍ່ໄດ້ — ຈະເຂົ້າລະບົບບໍ່ໄດ້ອີກ", "err");
+        setStatus($("staff-list-status"), "ລຶບບັນຊີຂອງຕົວເອງບໍ່ໄດ້ — ຈະເຂົ້າລະບົບບໍ່ໄດ້ອີກ", "err");
         return;
       }
       if(!confirm(`ລຶບການກຳນົດບົດບາດຂອງ "${st.name || st.uid}" ?\nຫຼັງລຶບແລ້ວ ບັນຊີນີ້ຈະເຂົ້າລະບົບບໍ່ໄດ້ອີກ (ທັງໜ້າ admin ແລະ ໜ້າຜູ້ສຳພາດ)`)) return;
@@ -2215,15 +2414,49 @@ function renderStaff(){
         await deleteDoc(doc(db, STAFF_COLLECTION, uid));
         logAction("staff_remove", `ລຶບບົດບາດຂອງ ${st.name || st.email || uid}`,
           { targetType: "staff", targetId: uid, targetLabel: st.name || st.email || "" });
-        setStatus($("staff-status"), "ລຶບຮຽບຮ້ອຍ", "ok");
+        setStatus($("staff-list-status"), `ລຶບບົດບາດຂອງ ${st.name || st.email || uid} ຮຽບຮ້ອຍ`, "ok");
         await loadStaff();
       } catch (err){
         console.error(err);
-        setStatus($("staff-status"), "ລຶບບໍ່ສຳເລັດ: " + err.message, "err");
+        setStatus($("staff-list-status"), "ລຶບບໍ່ສຳເລັດ: " + err.message, "err");
       }
     });
   });
 }
+
+/* ຕົວຄວບຄຸມລາຍຊື່ຜູ້ໃຊ້ */
+$("staff-search").addEventListener("input", e => { staffView.q = e.target.value; staffView.page = 1; renderStaff(); });
+$("staff-role-filter").addEventListener("change", e => { staffView.role = e.target.value; staffView.page = 1; renderStaff(); });
+$("staff-page-size").addEventListener("change", e => { staffView.size = Number(e.target.value) || 10; staffView.page = 1; renderStaff(); });
+$("staff-pager").addEventListener("click", e => {
+  const b = e.target.closest("[data-staff-page]");
+  if(!b) return;
+  staffView.page += b.dataset.staffPage === "next" ? 1 : -1;
+  renderStaff();
+});
+
+/* ---------- ໜ້າຕ່າງ ເພີ່ມ / ແກ້ໄຂຜູ້ໃຊ້ ---------- */
+const staffOverlay = $("staff-overlay");
+function openStaffModal(mode){
+  const isEdit = mode === "edit";
+  $("staff-modal-title").textContent = isEdit ? "ແກ້ໄຂຜູ້ໃຊ້" : "ເພີ່ມຜູ້ໃຊ້ໃໝ່";
+  $("staff-create-section").hidden = isEdit;
+  $("staff-manual").open = isEdit;
+  $("staff-manual").classList.toggle("is-edit", isEdit);
+  setStatus($("create-user-status"), "");
+  staffOverlay.hidden = false;
+  document.body.style.overflow = "hidden";
+  setTimeout(() => (isEdit ? $("staff-name") : $("new-user-email")).focus(), 50);
+}
+function closeStaffModal(){
+  staffOverlay.hidden = true;
+  document.body.style.overflow = "";
+  cancelEditStaff();
+}
+$("open-add-user-btn").addEventListener("click", () => { cancelEditStaff(); openStaffModal("create"); });
+$("staff-close").addEventListener("click", closeStaffModal);
+staffOverlay.addEventListener("click", e => { if(e.target === staffOverlay) closeStaffModal(); });
+document.addEventListener("keydown", e => { if(e.key === "Escape" && !staffOverlay.hidden) closeStaffModal(); });
 
 /* ==========================================================================
    ສ້າງບັນຊີໃໝ່ຈາກໜ້ານີ້ໂດຍກົງ (ຜ່ານ /api/create-staff)
@@ -2266,6 +2499,8 @@ $("create-user-btn").addEventListener("click", async () => {
       $("new-user-password").value = "";
       $("new-user-name").value = "";
       await loadStaff();
+      closeStaffModal();
+      setStatus($("staff-list-status"), `ສ້າງບັນຊີ ${email} ສຳເລັດ — ແຈ້ງລະຫັດຜ່ານໃຫ້ເຈົ້າຂອງບັນຊີໄດ້ເລີຍ`, "ok");
     } else {
       setStatus(statusEl, "ສ້າງບໍ່ສຳເລັດ: " + (data.error || res.status), "err");
     }
@@ -2286,6 +2521,7 @@ $("create-user-btn").addEventListener("click", async () => {
 let editingStaffUid = null;
 
 function startEditStaff(st){
+  openStaffModal("edit");
   editingStaffUid = st.uid;
 
   $("staff-uid").value = st.uid;
@@ -2307,9 +2543,7 @@ function startEditStaff(st){
   $("staff-save-btn").textContent = "ບັນທຶກການແກ້ໄຂ";
   $("staff-cancel-btn").hidden = false;
 
-  $("staff-name").focus();
   setStatus($("staff-status"), "ແກ້ໄຂຊື່ ຫຼື ບົດບາດ ແລ້ວກົດ \"ບັນທຶກການແກ້ໄຂ\"");
-  $("staff-form").scrollIntoView({ behavior: "smooth", block: "center" });
 }
 
 function cancelEditStaff(){
@@ -2330,7 +2564,7 @@ function cancelEditStaff(){
   setStatus($("staff-status"), "");
 }
 
-$("staff-cancel-btn").addEventListener("click", cancelEditStaff);
+$("staff-cancel-btn").addEventListener("click", closeStaffModal);
 
 $("staff-form").addEventListener("submit", async e => {
   e.preventDefault();
@@ -2353,11 +2587,11 @@ $("staff-form").addEventListener("submit", async e => {
         : `ກຳນົດ ${name || uid} ເປັນ${ROLE_LABEL[role]}`,
       { targetType: "staff", targetId: uid, targetLabel: name || before?.email || "",
         details: { from: before?.role || null, to: role } });
-    setStatus($("staff-status"), `ບັນທຶກຮຽບຮ້ອຍ — ${ROLE_LABEL[role]}`, "ok");
     const wasEditing = !!editingStaffUid;
-    cancelEditStaff();
-    if(wasEditing) setStatus($("staff-status"), `ບັນທຶກການແກ້ໄຂຮຽບຮ້ອຍ — ${ROLE_LABEL[role]}`, "ok");
     await loadStaff();
+    closeStaffModal();
+    setStatus($("staff-list-status"),
+      `${wasEditing ? "ບັນທຶກການແກ້ໄຂ" : "ບັນທຶກ"} ${name || before?.email || uid} ຮຽບຮ້ອຍ — ${ROLE_LABEL[role]}`, "ok");
   } catch (err){
     console.error(err);
     setStatus($("staff-status"), "ບັນທຶກບໍ່ສຳເລັດ: " + err.message, "err");

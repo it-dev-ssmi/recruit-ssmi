@@ -897,6 +897,10 @@ function positionCard(d, p, i){
 }
 
 const overlay = document.getElementById("apply-overlay");
+/* ໂໝດສະແດງຕົວຢ່າງຟອມ (ເປີດຈາກໜ້າ admin → ຕັ້ງຄ່າ → ຟອມສະໝັກງານ → "ສະແດງຕົວຢ່າງ")
+   - ໃຊ້ຟອມທີ່ admin ກຳລັງແກ້ (ຍັງບໍ່ໄດ້ບັນທຶກ) ຈາກ localStorage
+   - ກົດສົ່ງໄດ້ ແຕ່ຈະບໍ່ບັນທຶກ/ອັບໂຫຼດ/ແຈ້ງເຕືອນໃດໆ ແລະ ບໍ່ບັນທຶກ draft */
+const PREVIEW_MODE = new URLSearchParams(location.search).get("preview") === "form";
 const form = document.getElementById("apply-form");
 const statusEl = document.getElementById("apply-status");
 const submitBtn = document.getElementById("apply-submit");
@@ -1043,6 +1047,8 @@ function gotoStep(i){
 }
 
 nextBtn.addEventListener("click", () => {
+  /* ໂໝດຕົວຢ່າງ: ກົດ "ຖັດໄປ" ໄດ້ເລີຍ ບໍ່ຕ້ອງກອກ */
+  if(PREVIEW_MODE){ gotoStep(stepIndex + 1); return; }
   const err = validateFields(STEPS[stepIndex]?.fields || []);
   if(err){
     setApplyStatus(err.msg, "err");
@@ -1159,6 +1165,7 @@ function hasAnyInput(){
 }
 
 function saveDraft(){
+  if(PREVIEW_MODE) return;
   try {
     const values = collectDraftValues();
     if(!Object.keys(values).length){ localStorage.removeItem(DRAFT_KEY); return; }
@@ -1192,6 +1199,7 @@ function showDraftNote(show){
 
 /* ເອົາຮ່າງທີ່ເກັບໄວ້ມາໃສ່ຄືນໃນຟອມ */
 function restoreDraft(){
+  if(PREVIEW_MODE) return false;
   const draft = readDraft();
   if(!draft) return false;
   let filled = 0;
@@ -1223,6 +1231,11 @@ document.getElementById("draft-clear").addEventListener("click", () => {
 /* ຢືນຢັນກ່ອນປິດ ຖ້າມີການກອກຂໍ້ມູນແລ້ວ */
 function requestCloseApplyModal(){
   if(isSending) return;   // ກຳລັງສົ່ງຢູ່ ປິດບໍ່ໄດ້
+  if(PREVIEW_MODE){
+    closeApplyModal();
+    try { window.parent.postMessage({ type: "ssmi-preview-close" }, location.origin); } catch (err){}
+    return;
+  }
   if(hasAnyInput()){
     saveDraft();
     if(!confirm(t("confirmClose"))) return;
@@ -1276,6 +1289,12 @@ document.addEventListener("keydown", e => { if(e.key === "Escape" && !overlay.hi
 
 form.addEventListener("submit", async (e) => {
   e.preventDefault();
+
+  /* ໂໝດຕົວຢ່າງ: ບໍ່ກວດ ບໍ່ສົ່ງ */
+  if(PREVIEW_MODE){
+    setApplyStatus("👁 ນີ້ແມ່ນໜ້າສຸດທ້າຍຂອງຟອມ — ໂໝດສະແດງຕົວຢ່າງ ຈະບໍ່ສົ່ງຂໍ້ມູນຈິງ", "ok");
+    return;
+  }
 
   if(FIREBASE_NOT_CONFIGURED){
     setApplyStatus(t("errNotConfigured"), "err");
@@ -1591,9 +1610,25 @@ function route({ keepScroll = false } = {}){
 
 window.addEventListener("hashchange", route);
 
+/* ເປີດຟອມສະໝັກໃນໂໝດສະແດງຕົວຢ່າງ ດ້ວຍຟອມທີ່ admin ສົ່ງມາທາງ localStorage */
+function startFormPreview(){
+  try {
+    const data = JSON.parse(localStorage.getItem("ssmi-form-preview") || "null");
+    if(data && Array.isArray(data.fields)){
+      FORM_FIELDS = normalizeFormFields(data.fields);
+      STEP_TITLES = Array.isArray(data.stepTitles) ? data.stepTitles : [];
+    }
+  } catch (err){ console.warn("ອ່ານຟອມຕົວຢ່າງບໍ່ໄດ້ ໃຊ້ຟອມທີ່ບັນທຶກໄວ້ແທນ:", err); }
+  openApplyModal(
+    { name: "ພະແນກຕົວຢ່າງ", name_en: "Sample department", id: "" },
+    { title: "ຕຳແໜ່ງຕົວຢ່າງ", title_en: "Sample position", type: "-" });
+  setApplyStatus("👁 ໂໝດສະແດງຕົວຢ່າງ — ກົດ \"ຖັດໄປ\" ເບິ່ງແຕ່ລະໜ້າໄດ້ເລີຍ ບໍ່ຕ້ອງກອກ (ບໍ່ມີການບັນທຶກຂໍ້ມູນຈິງ)");
+}
+
 applyStaticI18n();
 app.innerHTML = `<section class="px-6 py-24 text-center text-slate-400"><div class="mx-auto max-w-6xl">${t("loading")}</div></section>`;
 Promise.all([loadDepartments(), loadBranches(), loadSettings()]).then(() => {
   applyStaticI18n(); // เรียกอัปเดตภาษา "หลังจาก" โหลดข้อมูลจากหลังบ้านเสร็จแล้ว
   route();
+  if(PREVIEW_MODE) startFormPreview();
 });

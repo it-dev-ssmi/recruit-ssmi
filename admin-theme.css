@@ -546,6 +546,14 @@
   .audit-table td::before{ content: attr(data-label) ": "; color: var(--text-3); font-size: 0.75rem; font-weight: 600; }
 }
 
+/* ป้ายบอกรูปแบบคะแนนของแต่ละหัวข้อ (หน้า interview) */
+.eval-scale{
+  display: inline-block; margin-left: 6px; padding: 1px 8px;
+  border-radius: 999px; background: #eef2ff; color: #4f46e5;
+  font-size: 0.72rem; font-weight: 600; vertical-align: middle;
+}
+.crit-scale-field{ max-width: 420px; }
+
 /* ปุ่มยกเลิกการให้คะแนน (หน้า interview) */
 .eval-cancel-btn{ color: var(--error, #dc2626); border-color: #fca5a5; }
 .eval-cancel-btn:hover{ background: #fee2e2; }
@@ -638,6 +646,134 @@ details.app-message[open]::details-content{ height: auto; }
   .dept-admin-card, .app-card{ flex-direction: column; }
   .dept-admin-actions{ justify-content: flex-start; }
   .app-card-actions{ flex-direction: row; }
+}
+
+/* ---------- Settings: แท็บย่อย ---------- */
+.subtabs{
+  display: flex; flex-wrap: wrap; gap: 6px;
+  padding: 6px;
+  margin-bottom: 20px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-l);
+  box-shadow: var(--shadow-sm);
+}
+.subtab-btn{
+  flex: 1 1 auto;
+  padding: 10px 16px;
+  border: 0; border-radius: 12px;
+  background: transparent;
+  color: var(--text-3);
+  font: inherit; font-size: 0.92rem; font-weight: 600;
+  white-space: nowrap; cursor: pointer;
+  transition: background .15s ease, color .15s ease;
+}
+.subtab-btn:hover{ background: #f1f5f9; color: var(--text-1); }
+.subtab-btn.is-active{ background: var(--accent, #4f46e5); color: #fff; box-shadow: 0 4px 12px rgba(79,70,229,.25); }
+.settings-block[hidden]{ display: none; }
+
+/* ---------- แบ่งหน้าใบสมัคร ---------- */
+.apps-pager{
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px;
+  margin: 18px 0 6px;
+}
+.apps-pager-num{
+  min-width: 36px; height: 36px; padding: 0 10px;
+  border: 1px solid var(--border); border-radius: 10px;
+  background: var(--surface); color: var(--text-1);
+  font: inherit; font-size: 0.9rem; font-weight: 600; cursor: pointer;
+}
+.apps-pager-num:hover{ border-color: #a5b4fc; color: #4f46e5; }
+.apps-pager-num.is-active{ background: var(--accent, #4f46e5); border-color: transparent; color: #fff; }
+.apps-pager-gap{ color: var(--text-3); padding: 0 2px; }
+
+/* ---------- Settings: จัดการผู้ใช้ ---------- */
+.staff-toolbar{
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+  margin: 4px 0 8px;
+}
+.staff-search{
+  flex: 1 1 240px; min-width: 0;
+  padding: 10px 14px;
+  border: 1px solid var(--border); border-radius: 12px;
+  font: inherit; font-size: 0.92rem; background: var(--surface); color: var(--text-1);
+}
+.staff-select{
+  padding: 10px 12px;
+  border: 1px solid var(--border); border-radius: 12px;
+  font: inherit; font-size: 0.88rem; background: var(--surface); color: var(--text-1);
+}
+.staff-pager{
+  display: flex; align-items: center; justify-content: center; gap: 12px;
+  margin-top: 12px; color: var(--text-3); font-size: 0.85rem;
+}
+.staff-manual > summary{ cursor: pointer; list-style: none; }
+.staff-manual > summary::-webkit-details-marker{ display: none; }
+.staff-manual > summary .staff-manual-head::after{ content: " ▸"; }
+.staff-manual[open] > summary .staff-manual-head::after{ content: " ▾"; }
+.staff-manual.is-edit > summary{ pointer-events: none; }
+.staff-manual.is-edit > summary .staff-manual-head{ border-top: 0; margin-top: 0; padding-top: 0; }
+.staff-manual.is-edit > summary .staff-manual-head::after{ content: ""; }
+
+/* ---------- Settings: ฟอร์มสมัคร (แต่ละช่องพับ/กางได้) ---------- */
+.form-field-block{ padding: 0 !important; overflow: hidden; }
+.ff-head{
+  display: flex; align-items: center; gap: 12px;
+  padding: 12px 14px;
+  cursor: pointer; user-select: none;
+}
+.ff-head:hover{ background: #f8fafc; }
+.ff-head:focus-visible{ outline: 2px solid var(--accent, #4f46e5); outline-offset: -2px; }
+.ff-num{
+  flex: none; width: 28px; height: 28px; border-radius: 50%;
+  display: grid; place-items: center;
+  background: #eef2ff; color: #4f46e5; font-weight: 800; font-size: 0.85rem;
+}
+.ff-head-main{ flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.ff-head-title{ color: var(--text-1); font-size: 0.95rem; overflow-wrap: anywhere; }
+.ff-head-meta{ color: var(--text-3); font-size: 0.78rem; }
+.ff-head .field-block-actions{ flex: none; }
+.ff-locked{ padding: 0 8px; font-size: 0.9rem; opacity: .7; }
+.ff-chevron{ flex: none; color: var(--text-3); transition: transform .25s ease; }
+.form-field-block.is-open .ff-chevron{ transform: rotate(180deg); }
+.form-field-block.is-open .ff-head{ border-bottom: 1px solid var(--border); background: #f8faff; }
+/* สไลด์เปิด/ปิด */
+.ff-body{ display: grid; grid-template-rows: 0fr; transition: grid-template-rows .3s ease; }
+.form-field-block.is-open .ff-body{ grid-template-rows: 1fr; }
+.ff-body-inner{ min-height: 0; overflow: hidden; }
+.form-field-block.is-open .ff-body-inner{ padding: 14px 16px 16px; }
+@media (max-width: 720px){
+  .ff-head{ flex-wrap: wrap; }
+  .ff-head .field-block-actions{ order: 3; width: 100%; justify-content: flex-end; }
+}
+
+/* ---------- ตัวอย่างฟอร์ม (iframe) ---------- */
+.form-preview-overlay{ padding: 16px; }
+.form-preview-frame-wrap{
+  width: min(1200px, 100%); height: calc(100vh - 32px);
+  margin: 0 auto;
+  display: flex; flex-direction: column;
+  background: var(--surface); border-radius: var(--radius-l); overflow: hidden;
+  box-shadow: 0 20px 50px rgba(15,23,42,.35);
+}
+.form-preview-bar{
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px;
+  padding: 10px 14px;
+  background: linear-gradient(135deg, #4f46e5, #7c3aed); color: #fff;
+  font-size: 0.88rem; font-weight: 600;
+}
+.form-preview-bar > span{ flex: 1; min-width: 200px; }
+.form-preview-bar .btn{ background: rgba(255,255,255,.15); color: #fff; border-color: rgba(255,255,255,.4); }
+.form-preview-devices{ display: inline-flex; gap: 4px; padding: 3px; border-radius: 999px; background: rgba(255,255,255,.15); }
+.form-preview-devices button{
+  padding: 5px 12px; border: 0; border-radius: 999px;
+  background: transparent; color: #fff; font: inherit; font-size: 0.82rem; cursor: pointer;
+}
+.form-preview-devices button.is-active{ background: #fff; color: #4f46e5; }
+#form-preview-frame{
+  flex: 1; width: 100%; max-width: 100%; margin: 0 auto;
+  border: 0; background: #fff;
+  transition: max-width .25s ease;
 }
 
 /* ---------- Settings tab ---------- */

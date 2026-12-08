@@ -31,16 +31,18 @@ const DEFAULT_CRITERIA = [
   { id: "c5", label_la: "ຄວາມເໝາະສົມກັບອົງກອນ",         label_en: "Fit with the organisation" }
 ];
 
-/* ຮູບແບບການໃຫ້ຄະແນນ — ເລືອກໄດ້ຈາກໜ້າ admin → ແທັບ "ຕັ້ງຄ່າ" */
+/* ຮູບແບບການໃຫ້ຄະແນນ — ຕັ້ງແຍກໄດ້ແຕ່ລະຫົວຂໍ້ ໃນໜ້າ admin → ຕັ້ງຄ່າ → ຫົວຂໍ້ຄະແນນສຳພາດ
+   ຄ່າສະເລ່ຍລວມຄິດເປັນ % (ປັບທຸກຮູບແບບໃຫ້ຢູ່ 0–100% ກ່ອນສະເລ່ຍ) ຈຶ່ງທຽບກັນໄດ້ */
 const SCALES = {
-  rank5: { max: 5, options: [0, 1, 2, 3, 4, 5].map(n => ({ value: n, label: String(n) })) },
-  pass3: { max: 2, options: [
+  rank5: { min: 0, max: 5, label: "0–5", options: [0, 1, 2, 3, 4, 5].map(n => ({ value: n, label: String(n) })) },
+  rate5: { min: 1, max: 5, label: "1–5", options: [1, 2, 3, 4, 5].map(n => ({ value: n, label: String(n) })) },
+  pass3: { min: 0, max: 2, label: "ບໍ່ຜ່ານ / ພິຈາລະນາ / ຜ່ານ", options: [
     { value: 0, label: "ບໍ່ຜ່ານ",   cls: "is-fail" },
     { value: 1, label: "ພິຈາລະນາ", cls: "is-maybe" },
     { value: 2, label: "ຜ່ານ",     cls: "is-pass" }
   ] }
 };
-let SCALE = SCALES.rank5;
+let DEFAULT_SCALE = "rank5";   // ສຳລັບຫົວຂໍ້ເກົ່າທີ່ຍັງບໍ່ໄດ້ຕັ້ງຮູບແບບ
 
 const firebaseApp = initializeApp(firebaseConfig);
 const db = getFirestore(firebaseApp);
@@ -568,7 +570,7 @@ async function loadCriteria(){
     const snap = await getDoc(doc(db, SETTINGS_COLLECTION, "interviewCriteria"));
     const list = snap.exists() ? snap.data().criteria : null;
     criteria = (Array.isArray(list) && list.length) ? list : DEFAULT_CRITERIA;
-    SCALE = (snap.exists() && SCALES[snap.data().scale]) || SCALES.rank5;
+    DEFAULT_SCALE = (snap.exists() && SCALES[snap.data().scale]) ? snap.data().scale : "rank5";
   } catch (err){
     console.warn("ໂຫຼດຫົວຂໍ້ຄະແນນບໍ່ໄດ້ ໃຊ້ຄ່າເລີ່ມຕົ້ນແທນ:", err);
     criteria = DEFAULT_CRITERIA;
@@ -576,7 +578,8 @@ async function loadCriteria(){
   criteria = criteria.map((c, i) => ({
     id: c.id || ("c" + (i + 1)),
     label_la: c.label_la || c.label || ("ຫົວຂໍ້ " + (i + 1)),
-    label_en: c.label_en || ""
+    label_en: c.label_en || "",
+    scale: SCALES[c.scale] ? c.scale : DEFAULT_SCALE
   }));
 }
 
@@ -604,28 +607,39 @@ const evalId = appId => `${appId}__${ME.uid}`;
 const evalsOf = appId => evaluations.filter(e => e.applicationId === appId);
 const myEvalOf = appId => evaluations.find(e => e.applicationId === appId && e.interviewerUid === ME.uid);
 
-/* ຄະແນນເຕັມຂອງໃບປະເມີນ — ໃບເກົ່າທີ່ບໍ່ມີ scaleMax ແມ່ນໃຫ້ 0–5 */
-const evalMax = ev => (typeof ev?.scaleMax === "number" && ev.scaleMax > 0) ? ev.scaleMax : 5;
+/* ຮູບແບບຄະແນນທີ່ໃຊ້ຕອນໃຫ້ຄະແນນຫົວຂໍ້ນັ້ນ
+   - ໃບໃໝ່: ເກັບໄວ້ໃນ scores[id].scale
+   - ໃບເກົ່າ: ໃຊ້ scaleMax ຂອງທັງໃບ (2 = ບໍ່ຜ່ານ/ຜ່ານ, ອື່ນໆ = 0–5) */
+function scoreScaleKey(ev, critId){
+  const sc = ev?.scores?.[critId]?.scale;
+  if(SCALES[sc]) return sc;
+  return ev?.scaleMax === 2 ? "pass3" : "rank5";
+}
 
-/* ຄ່າສະເລ່ຍຂອງໃບປະເມີນໜຶ່ງໃບ (ນັບສະເພາະຫົວຂໍ້ທີ່ໃຫ້ຄະແນນແລ້ວ)
-   ປັບເປັນສະເກວປັດຈຸບັນ ເພື່ອໃຫ້ໃບທີ່ໃຫ້ຄະແນນຄົນລະຮູບແບບ ທຽບກັນໄດ້ */
+/* ຄະແນນ 1 ຫົວຂໍ້ ປັບເປັນ 0..1 */
+function normScore(ev, critId){
+  const s = ev?.scores?.[critId]?.score;
+  if(typeof s !== "number") return null;
+  const sc = SCALES[scoreScaleKey(ev, critId)];
+  return Math.max(0, Math.min(1, (s - sc.min) / (sc.max - sc.min)));
+}
+
+/* ຄ່າສະເລ່ຍຂອງໃບປະເມີນໜຶ່ງໃບ (0..1) — ນັບສະເພາະຫົວຂໍ້ທີ່ໃຫ້ຄະແນນແລ້ວ */
 function evalAverage(ev){
-  const vals = criteria
-    .map(c => ev?.scores?.[c.id]?.score)
-    .filter(v => typeof v === "number");
+  const vals = criteria.map(c => normScore(ev, c.id)).filter(v => v !== null);
   if(!vals.length) return null;
-  const raw = vals.reduce((a, b) => a + b, 0) / vals.length;
-  return raw * SCALE.max / evalMax(ev);
+  return vals.reduce((a, b) => a + b, 0) / vals.length;
 }
 
 /* ຂໍ້ຄວາມຄະແນນຂອງ 1 ຫົວຂໍ້ ສຳລັບຕາຕະລາງ */
 function scoreCellText(ev, critId){
   const s = ev?.scores?.[critId]?.score;
   if(typeof s !== "number") return "-";
-  if(evalMax(ev) === SCALES.pass3.max){
+  const key = scoreScaleKey(ev, critId);
+  if(key === "pass3"){
     return SCALES.pass3.options.find(o => o.value === s)?.label ?? String(s);
   }
-  return String(s);
+  return `${s}/${SCALES[key].max}`;
 }
 
 /* ຄ່າສະເລ່ຍລວມຂອງຜູ້ສະໝັກ 1 ຄົນ ຈາກທຸກຜູ້ສຳພາດ */
@@ -635,7 +649,8 @@ function appAverage(appId){
   return { avg: avgs.reduce((a, b) => a + b, 0) / avgs.length, count: avgs.length };
 }
 
-const fmt = n => (n === null || n === undefined) ? "-" : n.toFixed(2);
+/* ສະແດງຄ່າສະເລ່ຍ (0..1) ເປັນ % */
+const fmt = n => (n === null || n === undefined) ? "-" : Math.round(n * 100) + "%";
 
 /* ຊື່ຜູ້ສຳພາດທີ່ຈະສະແດງ — ຖ້າໃບເກົ່າບໍ່ມີຊື່ ໃຫ້ໃຊ້ສ່ວນໜ້າຂອງອີເມວແທນ */
 function interviewerLabel(ev){
@@ -644,11 +659,12 @@ function interviewerLabel(ev){
   return (ev.interviewerEmail || "ຜູ້ສຳພາດ").split("@")[0];
 }
 
-function scoreChipsHtml(critId, current){
-  const wide = SCALE !== SCALES.rank5;
-  return SCALE.options.map(o =>
+function scoreChipsHtml(c, current){
+  const sc = SCALES[c.scale] || SCALES.rank5;
+  const wide = c.scale === "pass3";
+  return sc.options.map(o =>
     `<button type="button" class="score-chip ${wide ? "score-chip--text" : ""} ${o.cls || ""} ${current === o.value ? "is-active" : ""}"
-       data-crit="${escapeHtml(critId)}" data-score="${o.value}">${escapeHtml(o.label)}</button>`).join("");
+       data-crit="${escapeHtml(c.id)}" data-score="${o.value}">${escapeHtml(o.label)}</button>`).join("");
 }
 
 function renderEvalBlock(a){
@@ -658,15 +674,15 @@ function renderEvalBlock(a){
 
   const others = evalsOf(a.docId)
     .filter(e => e.interviewerUid !== ME.uid)
-    .map(e => `<div>• <b>${escapeHtml(interviewerLabel(e))}</b> — ${fmt(evalAverage(e))}/${SCALE.max}${
+    .map(e => `<div>• <b>${escapeHtml(interviewerLabel(e))}</b> — ${fmt(evalAverage(e))}${
       e.overallComment ? ` — ${escapeHtml(e.overallComment)}` : ""}</div>`).join("");
 
   const rows = criteria.map(c => {
     const cur = mine?.scores?.[c.id] || {};
     return `
       <div class="eval-row">
-        <div class="eval-label">${escapeHtml(c.label_la)}</div>
-        <div class="score-chips">${scoreChipsHtml(c.id, evalMax(mine) === SCALE.max ? cur.score : null)}</div>
+        <div class="eval-label">${escapeHtml(c.label_la)} <span class="eval-scale">${escapeHtml((SCALES[c.scale] || SCALES.rank5).label)}</span></div>
+        <div class="score-chips">${scoreChipsHtml(c, scoreScaleKey(mine, c.id) === c.scale ? cur.score : null)}</div>
         <input type="text" class="eval-comment" data-crit-comment="${escapeHtml(c.id)}"
                value="${escapeHtml(cur.comment || "")}" placeholder="ຄຳເຫັນສຳລັບຫົວຂໍ້ນີ້ (ບໍ່ບັງຄັບ)">
       </div>`;
@@ -674,8 +690,8 @@ function renderEvalBlock(a){
 
   return `
     <details class="app-message eval-block">
-      <summary>ໃຫ້ຄະແນນສຳພາດ ${myAvg !== null ? `— ຂອງທ່ານ ${fmt(myAvg)}/${SCALE.max}` : "(ຍັງບໍ່ໄດ້ໃຫ້ຄະແນນ)"}${
-        count ? ` · ສະເລ່ຍລວມ ${fmt(avg)}/${SCALE.max} ຈາກ ${count} ຜູ້ສຳພາດ` : ""}</summary>
+      <summary>ໃຫ້ຄະແນນສຳພາດ ${myAvg !== null ? `— ຂອງທ່ານ ${fmt(myAvg)}` : "(ຍັງບໍ່ໄດ້ໃຫ້ຄະແນນ)"}${
+        count ? ` · ສະເລ່ຍລວມ ${fmt(avg)} ຈາກ ${count} ຜູ້ສຳພາດ` : ""}</summary>
       <div data-eval-app="${escapeHtml(a.docId)}">
         ${rows}
         <div class="eval-row">
@@ -763,14 +779,16 @@ async function saveEvaluation(appId, box){
     const comment = box.querySelector(`[data-crit-comment="${CSS.escape(c.id)}"]`)?.value.trim() || "";
     if(active || comment){
       const scoreVal = active ? Number(active.dataset.score) : null;
+      const sc = SCALES[c.scale] || SCALES.rank5;
       scores[c.id] = {
         label: c.label_la,
         score: scoreVal,
+        scale: c.scale,
         comment
       };
       if(active) {
         given++;
-        totalScore += scoreVal;
+        totalScore += (scoreVal - sc.min) / (sc.max - sc.min);   // ປັບເປັນ 0..1
       }
     }
   });
@@ -792,7 +810,7 @@ async function saveEvaluation(appId, box){
   const result = await Swal.fire({
     icon: 'success',
     title: 'ຢືນຢັນການໃຫ້ຄະແນນ?',
-    html: `ຄະແນນສະເລ່ຍຂອງທ່ານຄື: <b style="color:#4f46e5; font-size:18px;">${avgScore.toFixed(2)}/${SCALE.max}</b><br>ທ່ານຕ້ອງການບັນທຶກຄະແນນນີ້ເລີຍຫຼືບໍ່?`,
+    html: `ຄະແນນສະເລ່ຍຂອງທ່ານຄື: <b style="color:#4f46e5; font-size:18px;">${fmt(avgScore)}</b><br>ທ່ານຕ້ອງການບັນທຶກຄະແນນນີ້ເລີຍຫຼືບໍ່?`,
     showCancelButton: true,
     confirmButtonColor: '#4f46e5',
     cancelButtonColor: '#94a3b8',
@@ -817,7 +835,7 @@ async function saveEvaluation(appId, box){
     interviewerEmail: ME.email,
     interviewerName: ME.name || ME.email,
     scores,
-    scaleMax: SCALE.max,
+    scaleVersion: 2,   // ຮູບແບບຄະແນນເກັບແຍກຢູ່ scores[id].scale
     overallComment: box.querySelector("[data-overall]")?.value.trim() || "",
     updatedAt: serverTimestamp()
   };
@@ -828,9 +846,9 @@ async function saveEvaluation(appId, box){
   try {
     // บันทึกลงฐานข้อมูล[cite: 2]
     await setDoc(doc(db, EVALUATIONS_COLLECTION, evalId(appId)), payload);
-    logAction("eval_save", `ໃຫ້ຄະແນນ ${app?.name || ""} (${app?.position || "-"}) — ສະເລ່ຍ ${fmt(avgScore)}/${SCALE.max}`,
+    logAction("eval_save", `ໃຫ້ຄະແນນ ${app?.name || ""} (${app?.position || "-"}) — ສະເລ່ຍ ${fmt(avgScore)}`,
       { targetType: "application", targetId: appId, targetLabel: app?.name || "",
-        details: { avg: Number(avgScore.toFixed(2)), max: SCALE.max, criteria: given,
+        details: { avgPercent: Math.round(avgScore * 100), criteria: given,
                    overall: payload.overallComment || "" } });
     const cancelBtn = box.querySelector("[data-eval-cancel]");
     if(cancelBtn) cancelBtn.hidden = false;
@@ -840,7 +858,7 @@ async function saveEvaluation(appId, box){
     const local = { docId: evalId(appId), ...payload, updatedAt: new Date() };
     if(idx >= 0) evaluations[idx] = local; else evaluations.push(local);
 
-    statusEl.textContent = `ບັນທຶກແລ້ວ — ຄະແນນຂອງທ່ານ ${fmt(avgScore)}/${SCALE.max}`;
+    statusEl.textContent = `ບັນທຶກແລ້ວ — ຄະແນນຂອງທ່ານ ${fmt(avgScore)}`;
     
     // อัปเดตตารางคะแนนแบบ Real-time (ฟังก์ชันที่เพิ่มไปก่อนหน้านี้)
     if (typeof updateLiveEvaluations === "function") {
@@ -940,7 +958,7 @@ function renderScoreboard(){
             <span>🏢 ${escapeHtml(appBranchLabel(x.a))}</span>
             <span>👤 ${x.count} ຜູ້ສຳພາດ</span>
           </div>
-          <div class="rank-bar"><i style="width:${(x.avg / SCALE.max * 100).toFixed(1)}%"></i></div>
+          <div class="rank-bar"><i style="width:${(x.avg * 100).toFixed(1)}%"></i></div>
           <details class="rank-detail">
             <summary>ເບິ່ງລາຍລະອຽດຄະແນນ</summary>
             <table>
@@ -954,7 +972,7 @@ function renderScoreboard(){
         </div>
         <div class="rank-score">
           <b>${fmt(x.avg)}</b>
-          <span>ຈາກ ${SCALE.max} ຄະແນນ</span>
+          <span>ຄະແນນສະເລ່ຍ</span>
         </div>
       </div>`;
   }).join("");
@@ -1108,15 +1126,15 @@ function updateLiveEvaluations() {
     if (detailsEl) {
       const summaryEl = detailsEl.querySelector("summary");
       if (summaryEl) {
-        summaryEl.textContent = `ໃຫ້ຄະແນນສຳພາດ ${myAvg !== null ? `— ຂອງທ່ານ ${fmt(myAvg)}/${SCALE.max}` : "(ຍັງບໍ່ໄດ້ໃຫ້ຄະແນນ)"}${
-          count ? ` · ສະເລ່ຍລວມ ${fmt(avg)}/${SCALE.max} ຈາກ ${count} ຜູ້ສຳພາດ` : ""}`;
+        summaryEl.textContent = `ໃຫ້ຄະແນນສຳພາດ ${myAvg !== null ? `— ຂອງທ່ານ ${fmt(myAvg)}` : "(ຍັງບໍ່ໄດ້ໃຫ້ຄະແນນ)"}${
+          count ? ` · ສະເລ່ຍລວມ ${fmt(avg)} ຈາກ ${count} ຜູ້ສຳພາດ` : ""}`;
       }
     }
     
     // 3. อัปเดตรายชื่อและคะแนนของกรรมการคนอื่นด้านล่าง
     const others = evalsOf(appId)
       .filter(e => e.interviewerUid !== ME.uid)
-      .map(e => `<div>• <b>${escapeHtml(interviewerLabel(e))}</b> — ${fmt(evalAverage(e))}/${SCALE.max}${
+      .map(e => `<div>• <b>${escapeHtml(interviewerLabel(e))}</b> — ${fmt(evalAverage(e))}${
         e.overallComment ? ` — ${escapeHtml(e.overallComment)}` : ""}</div>`).join("");
         
     let othersDiv = box.querySelector(".eval-others");
