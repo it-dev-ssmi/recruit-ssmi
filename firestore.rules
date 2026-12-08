@@ -103,6 +103,24 @@ service cloud.firestore {
         || (isStaff() && resource.data.interviewerUid == request.auth.uid);
     }
 
+    // Audit log (audit-log.js) — who did what.
+    // create : registered staff, only as themselves (uid + email from the token),
+    //          with the server timestamp
+    // read   : admin only
+    // update/delete : nobody (append-only)
+    match /auditLogs/{logId} {
+      allow read: if isAdmin();
+      allow create: if isStaff()
+        && request.resource.data.actorUid == request.auth.uid
+        && request.resource.data.actorEmail == request.auth.token.get('email', '')
+        && request.resource.data.at == request.time
+        && request.resource.data.action is string
+        && request.resource.data.action.size() <= 50
+        && request.resource.data.summary is string
+        && request.resource.data.summary.size() <= 500;
+      allow update, delete: if false;
+    }
+
     // Block everything else by default.
     match /{document=**} {
       allow read, write: if false;

@@ -161,6 +161,7 @@
             <button class="tab-btn" data-tab="applications">ໃບສະໝັກວຽກ <span class="tab-count" id="app-count"></span></button>
             <button class="tab-btn" data-tab="queue">ລຳດັບສຳພາດ <span class="tab-count" id="queue-count"></span></button>
             <button class="tab-btn" data-tab="settings">ຕັ້ງຄ່າ</button>
+            <button class="tab-btn" data-tab="logs">ບັນທຶກລະບົບ (Log)</button>
           </nav>
           <div class="admin-sidebar-foot">
             <p class="admin-user">ຜູ້ໃຊ້ແມ່ນ: <b id="admin-email"></b></p>
@@ -202,6 +203,45 @@
           </div>
 
           <!-- ---------- TAB: SETTINGS ---------- -->
+          <!-- ບັນທຶກລະບົບ: ໃຜເຮັດຫຍັງ ເມື່ອໃດ (Realtime) -->
+          <div id="tab-logs" class="tab-panel" hidden>
+            <p class="settings-sub" style="margin-bottom:14px">
+              ບັນທຶກທຸກການກະທຳໃນລະບົບ — ເຂົ້າ/ອອກລະບົບ, ໃຫ້ຄະແນນ, ປ່ຽນສະຖານະ, ຈັດຄິວ, ສ້າງ/ແກ້ໄຂບັນຊີ, ຕັ້ງຄ່າ ຯລຯ
+              <br>Log ແກ້ໄຂ ຫຼື ລຶບບໍ່ໄດ້ (ແມ່ນແຕ່ admin) ແລະ ອັບເດດແບບ Realtime
+            </p>
+            <div class="audit-filters">
+              <label class="field">
+                <span>ປະເພດ</span>
+                <select id="audit-filter-group"><option value="">ທັງໝົດ</option></select>
+              </label>
+              <label class="field">
+                <span>ຜູ້ໃຊ້</span>
+                <select id="audit-filter-actor"><option value="">ທຸກຄົນ</option></select>
+              </label>
+              <label class="field">
+                <span>ຈາກວັນທີ</span>
+                <input type="date" id="audit-filter-from">
+              </label>
+              <label class="field">
+                <span>ຫາວັນທີ</span>
+                <input type="date" id="audit-filter-to">
+              </label>
+              <label class="field audit-filter-q">
+                <span>ຄົ້ນຫາ</span>
+                <input type="search" id="audit-filter-q" placeholder="ຊື່ຜູ້ສະໝັກ, ລາຍລະອຽດ...">
+              </label>
+            </div>
+            <div class="panel-toolbar">
+              <span class="form-status" id="audit-status" role="status"></span>
+              <button type="button" class="btn btn--ghost btn--sm" id="audit-clear-btn">ລ້າງຕົວກອງ</button>
+              <button type="button" class="btn btn--ghost btn--sm" id="audit-export-btn">ດາວໂຫຼດ CSV</button>
+            </div>
+            <div id="audit-list" class="audit-list"></div>
+            <div style="text-align:center;margin-top:14px">
+              <button type="button" class="btn btn--ghost" id="audit-more-btn" hidden>ໂຫຼດເພີ່ມ</button>
+            </div>
+          </div>
+
           <div id="tab-settings" class="tab-panel" hidden>
 
             <!-- 1. ບັນຊີຜູ້ໃຊ້ງານລະບົບ (admin / ຜູ້ສຳພາດ) -->

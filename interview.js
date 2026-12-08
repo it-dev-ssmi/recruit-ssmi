@@ -14,6 +14,7 @@ import {
 import {
   firebaseConfig, APPLICATIONS_COLLECTION
 } from "./firebase-config.js";
+import { initAudit, logAction, markLoginIntent, consumeLoginIntent } from "./audit-log.js";
 
 window.__interviewLoaded = true;   // ບອກໜ້າ HTML ວ່າໄຟລ໌ນີ້ເຮັດວຽກແລ້ວ
 
@@ -44,6 +45,7 @@ let SCALE = SCALES.rank5;
 const firebaseApp = initializeApp(firebaseConfig);
 const db = getFirestore(firebaseApp);
 const auth = getAuth(firebaseApp);
+initAudit(db, auth, "interview");
 const FIREBASE_NOT_CONFIGURED = firebaseConfig.apiKey === "YOUR_API_KEY";
 
 document.getElementById("year").textContent = new Date().getFullYear();
@@ -95,6 +97,11 @@ onAuthStateChanged(auth, async user => {
       await rejectUnregistered(user);
       return;
     }
+    const loginMethod = consumeLoginIntent();
+    if(loginMethod){
+      logAction("login", `ເຂົ້າສູ່ລະບົບໜ້າຜູ້ສຳພາດ (${loginMethod === "google" ? "Google" : "ອີເມວ/ລະຫັດຜ່ານ"})`,
+        { details: { method: loginMethod, role } });
+    }
 
     loginView.hidden = true;
     viewerView.hidden = false;
@@ -141,6 +148,7 @@ $("login-form").addEventListener("submit", async e => {
   $("login-submit").disabled = true;
   setStatus($("login-status"), "ກຳລັງເຂົ້າສູ່ລະບົບ...");
   try {
+    markLoginIntent("password");
     await signInWithEmailAndPassword(auth, email, password);
     setStatus($("login-status"), "");
   } catch (err){
@@ -181,6 +189,7 @@ $("google-login-btn").addEventListener("click", async () => {
   try {
     const provider = new GoogleAuthProvider();
     provider.setCustomParameters({ prompt: "select_account" });
+    markLoginIntent("google");
     await signInWithPopup(auth, provider);
   } catch (err){
     console.error(err);
@@ -200,7 +209,10 @@ $("google-login-btn").addEventListener("click", async () => {
   }
 });
 
-logoutBtn.addEventListener("click", () => signOut(auth));
+logoutBtn.addEventListener("click", async () => {
+  await logAction("logout", "ອອກຈາກລະບົບໜ້າຜູ້ສຳພາດ");
+  await signOut(auth);
+});
 
 /* ==========================================================================
    APPLICATIONS (read-only)
@@ -718,6 +730,11 @@ async function cancelEvaluation(appId, box){
   const statusEl = box.querySelector("[data-eval-status]");
   try {
     await deleteDoc(doc(db, EVALUATIONS_COLLECTION, evalId(appId)));
+    {
+      const app = applications.find(a => a.docId === appId);
+      logAction("eval_cancel", `ຍົກເລີກການໃຫ້ຄະແນນ ${app?.name || ""}`,
+        { targetType: "application", targetId: appId, targetLabel: app?.name || "" });
+    }
     evaluations = evaluations.filter(e => e.docId !== evalId(appId));
     /* ລ້າງສິ່ງທີ່ເລືອກ/ພິມໄວ້ໃນກ່ອງ */
     box.querySelectorAll(".score-chip.is-active").forEach(c => c.classList.remove("is-active"));
@@ -811,6 +828,10 @@ async function saveEvaluation(appId, box){
   try {
     // บันทึกลงฐานข้อมูล[cite: 2]
     await setDoc(doc(db, EVALUATIONS_COLLECTION, evalId(appId)), payload);
+    logAction("eval_save", `ໃຫ້ຄະແນນ ${app?.name || ""} (${app?.position || "-"}) — ສະເລ່ຍ ${fmt(avgScore)}/${SCALE.max}`,
+      { targetType: "application", targetId: appId, targetLabel: app?.name || "",
+        details: { avg: Number(avgScore.toFixed(2)), max: SCALE.max, criteria: given,
+                   overall: payload.overallComment || "" } });
     const cancelBtn = box.querySelector("[data-eval-cancel]");
     if(cancelBtn) cancelBtn.hidden = false;
     

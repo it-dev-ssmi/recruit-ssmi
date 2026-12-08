@@ -6,7 +6,8 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.13.0/firebase-app.js";
 import {
   getFirestore, collection, doc, setDoc, addDoc, updateDoc, deleteDoc,
-  getDocs, getDoc, query, orderBy, deleteField, writeBatch, serverTimestamp
+  getDocs, getDoc, query, orderBy, deleteField, writeBatch, serverTimestamp,
+  onSnapshot, limit
 } from "https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore.js";
 import {
   getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged,
@@ -22,6 +23,10 @@ import {
 import { DEFAULT_DEPARTMENTS } from "./departments-data.js";
 import { DEFAULT_BRANCHES } from "./branches-data.js";
 import { DEFAULT_FORM_FIELDS, FIELD_TYPES } from "./form-defaults.js";
+import {
+  initAudit, logAction, markLoginIntent, consumeLoginIntent,
+  AUDIT_COLLECTION, AUDIT_ACTIONS, AUDIT_GROUPS
+} from "./audit-log.js";
 
 function genId(prefix){
   return prefix + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
@@ -32,6 +37,7 @@ const db = getFirestore(firebaseApp);
 const auth = getAuth(firebaseApp);
 const storage = getStorage(firebaseApp);
 const FIREBASE_NOT_CONFIGURED = firebaseConfig.apiKey === "YOUR_API_KEY";
+initAudit(db, auth, "admin");
 
 document.getElementById("year").textContent = new Date().getFullYear();
 
@@ -96,6 +102,11 @@ onAuthStateChanged(auth, async user => {
       await rejectUnregistered(user);
       return;
     }
+    const loginMethod = consumeLoginIntent();
+    if(loginMethod){
+      logAction("login", `ເຂົ້າສູ່ລະບົບໜ້າ admin (${loginMethod === "google" ? "Google" : "ອີເມວ/ລະຫັດຜ່ານ"})`,
+        { details: { method: loginMethod, role: myRole } });
+    }
     if(myRole !== "admin"){
       /* ບັນຊີຜູ້ສຳພາດ — ບໍ່ໃຫ້ເຂົ້າແຜງຄວບຄຸມ (rules ກໍ່ບລັອກໄວ້ອີກຊັ້ນ) */
       loginView.hidden = true;
@@ -115,6 +126,7 @@ onAuthStateChanged(auth, async user => {
     loadSettings();
     loadStaff();
   } else {
+    stopAuditLogs();
     loginView.hidden = false;
     adminView.hidden = true;
     deniedView.hidden = true;
@@ -134,6 +146,7 @@ $("login-form").addEventListener("submit", async e => {
   $("login-submit").disabled = true;
   setStatus($("login-status"), "ກຳລັງເຂົ້າສູ່ລະບົບ...");
   try {
+    markLoginIntent("password");
     await signInWithEmailAndPassword(auth, email, password);
     setStatus($("login-status"), "");
   } catch (err){
@@ -160,6 +173,7 @@ $("google-login-btn").addEventListener("click", async () => {
   try {
     const provider = new GoogleAuthProvider();
     provider.setCustomParameters({ prompt: "select_account" });
+    markLoginIntent("google");
     await signInWithPopup(auth, provider);
   } catch (err){
     console.error(err);
@@ -179,7 +193,11 @@ $("google-login-btn").addEventListener("click", async () => {
   }
 });
 
-logoutBtn.addEventListener("click", () => signOut(auth));
+async function logoutWithLog(){
+  await logAction("logout", "ອອກຈາກລະບົບໜ້າ admin");
+  await signOut(auth);
+}
+logoutBtn.addEventListener("click", logoutWithLog);
 
 /* ==========================================================================
    TABS
@@ -192,7 +210,9 @@ document.querySelectorAll(".tab-btn").forEach(btn => {
     $("tab-applications").hidden = btn.dataset.tab !== "applications";
     $("tab-settings").hidden = btn.dataset.tab !== "settings";
     $("tab-queue").hidden = btn.dataset.tab !== "queue";
+    $("tab-logs").hidden = btn.dataset.tab !== "logs";
     if(btn.dataset.tab === "queue") renderQueueBoard();
+    if(btn.dataset.tab === "logs") startAuditLogs();
   });
 });
 
@@ -291,6 +311,8 @@ async function moveDepartment(docId, dir){
       updateDoc(doc(db, DEPARTMENTS_COLLECTION, a.docId), { order: orderB }),
       updateDoc(doc(db, DEPARTMENTS_COLLECTION, b.docId), { order: orderA })
     ]);
+    logAction("dept_reorder", `ສະຫຼັບລຳດັບພະແນກ "${a.name}" ກັບ "${b.name}"`,
+      { targetType: "department", targetId: a.docId, targetLabel: a.name });
     await loadDepartments();
   } catch (err){
     console.error(err);
@@ -305,6 +327,8 @@ async function deleteDepartment(docId){
   if(!ok) return;
   try {
     await deleteDoc(doc(db, DEPARTMENTS_COLLECTION, docId));
+    logAction("dept_delete", `ລຶບພະແນກ "${d.name}" (${(d.positions || []).length} ຕຳແໜ່ງ)`,
+      { targetType: "department", targetId: docId, targetLabel: d.name });
     setStatus($("dept-status"), `ລຶບພະແນກ "${d.name}" ຮຽບຮ້ອຍ`, "ok");
     await loadDepartments();
   } catch (err){
@@ -521,6 +545,8 @@ $("dept-form").addEventListener("submit", async e => {
     } else {
       await addDoc(collection(db, DEPARTMENTS_COLLECTION), data);
     }
+    logAction("dept_save", `${docId ? "ແກ້ໄຂ" : "ເພີ່ມ"}ພະແນກ "${data.name}" (${data.positions.length} ຕຳແໜ່ງ)`,
+      { targetType: "department", targetId: docId || "", targetLabel: data.name });
     setStatus($("dept-form-status"), "ບັນທຶກຮຽບຮ້ອຍ", "ok");
     await loadDepartments();
     await loadBranches();
@@ -662,6 +688,8 @@ async function moveBranch(docId, dir){
       updateDoc(doc(db, BRANCHES_COLLECTION, a.docId), { order: orderB }),
       updateDoc(doc(db, BRANCHES_COLLECTION, b.docId), { order: orderA })
     ]);
+    logAction("branch_reorder", `ສະຫຼັບລຳດັບສາຂາ "${a.name}" ກັບ "${b.name}"`,
+      { targetType: "branch", targetId: a.docId, targetLabel: a.name });
     await loadBranches();
   } catch (err){
     console.error(err);
@@ -676,6 +704,8 @@ async function deleteBranch(docId){
   if(!ok) return;
   try {
     await deleteDoc(doc(db, BRANCHES_COLLECTION, docId));
+    logAction("branch_delete", `ລຶບສາຂາ "${b.name}"`,
+      { targetType: "branch", targetId: docId, targetLabel: b.name });
     setStatus($("branch-status"), `ລຶບສາຂາ "${b.name}" ຮຽບຮ້ອຍ`, "ok");
     await loadBranches();
   } catch (err){
@@ -874,6 +904,8 @@ $("branch-form").addEventListener("submit", async e => {
       await addDoc(collection(db, BRANCHES_COLLECTION), data);
     }
     const seats = openings.reduce((s, o) => s + o.count, 0);
+    logAction("branch_save", `${docId ? "ແກ້ໄຂ" : "ເພີ່ມ"}ສາຂາ "${data.name}" (${openings.length} ຕຳແໜ່ງ · ${seats} ອັດຕາ)`,
+      { targetType: "branch", targetId: docId || "", targetLabel: data.name });
     setStatus($("branch-form-status"), `ບັນທຶກຮຽບຮ້ອຍ (${openings.length} ຕຳແໜ່ງ · ${seats} ອັດຕາ)`, "ok");
     await loadBranches();
     setTimeout(closeBranchModal, 700);
@@ -1172,6 +1204,8 @@ function renderApplications(){
           a.conditionsCheckedBy = update.conditionsCheckedBy;
           a.conditionsCheckedAt = { toDate: () => new Date() };   // ສະແດງທັນທີ ກ່ອນໂຫຼດໃໝ່
         }
+        logAction("app_condition", `${a.name || ""}: ${COND_LABEL[want]}`,
+          { targetType: "application", targetId: docId, targetLabel: a.name || "" });
         setStatus($("apps-status"), `${a.name || ""}: ${COND_LABEL[want]}`, "ok");
         renderAppFilterOptions();
         renderApplications();
@@ -1187,6 +1221,10 @@ function renderApplications(){
         await updateDoc(doc(db, APPLICATIONS_COLLECTION, docId), { status: e.target.value });
         setStatus($("apps-status"), "ອັບເດດສະຖານະຮຽບຮ້ອຍ", "ok");
         const a = applications.find(x => x.docId === docId);
+        const lbl = v => STATUS_OPTIONS.find(o => o.value === v)?.label || v || "ໃໝ່";
+        logAction("app_status", `${a?.name || ""}: ${lbl(a?.status || "new")} → ${lbl(e.target.value)}`,
+          { targetType: "application", targetId: docId, targetLabel: a?.name || "",
+            details: { from: a?.status || "new", to: e.target.value } });
         if(a) a.status = e.target.value;
         renderAppFilterOptions();
         renderApplications();
@@ -1242,6 +1280,9 @@ async function archiveApplication(docId){
       interviewOrder: deleteField()
     });
     const wasQueued = queueNo(a) !== null;
+    logAction("app_archive", `ຍົກເລີກໃບສະໝັກຂອງ ${a.name || ""} — ເຫດຜົນ: ${reason.trim()}`,
+      { targetType: "application", targetId: docId, targetLabel: a.name || "",
+        details: { reason: reason.trim(), position: a.position || "" } });
     Object.assign(a, { archived: true, archivedAt: { toDate: () => new Date() },
       archivedBy: auth.currentUser?.email || "", archiveReason: reason.trim() });
     delete a.interviewOrder;
@@ -1282,6 +1323,8 @@ async function restoreApplication(docId){
       archivedBy: deleteField(), archiveReason: deleteField()
     });
     delete a.archived; delete a.archivedAt; delete a.archivedBy; delete a.archiveReason;
+    logAction("app_restore", `ກູ້ຄືນໃບສະໝັກຂອງ ${a.name || ""}`,
+      { targetType: "application", targetId: docId, targetLabel: a.name || "" });
     setStatus($("apps-status"), `ກູ້ຄືນໃບສະໝັກຂອງ ${a.name || ""} ແລ້ວ`, "ok");
     renderAppFilterOptions();
     renderApplications();
@@ -1442,6 +1485,9 @@ async function saveQueue(ids){
     changes.forEach(({ a, next }) => {
       if(next === null) delete a.interviewOrder; else a.interviewOrder = next;
     });
+    const nameOf = id => applications.find(x => x.docId === id)?.name || id;
+    logAction("queue_update", `ຈັດຄິວສຳພາດໃໝ່ (${ids.length} ຄົນ): ${ids.slice(0, 15).map((id, i) => `${i + 1}.${nameOf(id)}`).join(", ")}${ids.length > 15 ? " ..." : ""}`,
+      { targetType: "queue", details: { order: ids.map(nameOf).slice(0, 100) } });
     setStatus($("queue-status"), `ບັນທຶກຄິວແລ້ວ (${ids.length} ຄົນ) — ໜ້າຜູ້ສຳພາດອັບເດດທັນທີ`, "ok");
   } catch (err){
     console.error(err);
@@ -1476,6 +1522,8 @@ async function toggleInterviewed(id, btn){
   btn.disabled = true;
   try {
     await updateDoc(doc(db, APPLICATIONS_COLLECTION, id), update);
+    logAction("queue_interviewed", done ? `ຍົກເລີກ "ສຳພາດແລ້ວ" ຂອງ ${a.name || ""}` : `ໝາຍ ${a.name || ""} ວ່າສຳພາດແລ້ວ`,
+      { targetType: "application", targetId: id, targetLabel: a.name || "" });
     if(done){ a.status = update.status; delete a.statusBeforeInterview; }
     else { a.statusBeforeInterview = update.statusBeforeInterview; a.status = "interviewed"; }
     setStatus($("queue-status"),
@@ -1501,6 +1549,149 @@ $("queue-filter-branch").addEventListener("change", e => { queueFilters.branch =
 $("queue-filter-dept").addEventListener("change",   e => { queueFilters.dept   = e.target.value; renderQueueBoard(); });
 $("queue-filter-status").addEventListener("change", e => { queueFilters.status = e.target.value; renderQueueBoard(); });
 $("queue-filter-q").addEventListener("input",       e => { queueFilters.q      = e.target.value; renderQueueBoard(); });
+
+/* ==========================================================================
+   ບັນທຶກລະບົບ (AUDIT LOG) — ເບິ່ງວ່າໃຜເຮັດຫຍັງ ເມື່ອໃດ (Realtime, ອ່ານໄດ້ສະເພາະ admin)
+   ========================================================================== */
+const AUDIT_PAGE = 300;
+let auditUnsub = null;
+let auditLimit = AUDIT_PAGE;
+let auditRows = [];
+const auditFilters = { group: "", actor: "", from: "", to: "", q: "" };
+
+function startAuditLogs(){
+  if(auditUnsub) return;
+  subscribeAuditLogs();
+}
+
+function stopAuditLogs(){
+  if(auditUnsub){ auditUnsub(); auditUnsub = null; }
+  auditRows = [];
+  auditLimit = AUDIT_PAGE;
+}
+
+function subscribeAuditLogs(){
+  if(auditUnsub) auditUnsub();
+  setStatus($("audit-status"), "ກຳລັງໂຫຼດ...");
+  auditUnsub = onSnapshot(
+    query(collection(db, AUDIT_COLLECTION), orderBy("at", "desc"), limit(auditLimit)),
+    snap => {
+      auditRows = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      $("audit-more-btn").hidden = snap.size < auditLimit;
+      renderAuditFilterOptions();
+      renderAuditLogs();
+    },
+    err => {
+      console.error(err);
+      setStatus($("audit-status"), "ໂຫຼດ Log ບໍ່ສຳເລັດ: " + err.message, "err");
+      auditUnsub = null;
+    });
+}
+
+const auditTime = r => r.at?.toDate ? r.at.toDate() : null;
+const auditActor = r => r.actorEmail || r.actorUid || "-";
+
+function renderAuditFilterOptions(){
+  const groupSel = $("audit-filter-group");
+  groupSel.innerHTML = `<option value="">ທັງໝົດ</option>` +
+    Object.entries(AUDIT_GROUPS).map(([k, v]) => `<option value="${k}">${escapeHtml(v)}</option>`).join("");
+  groupSel.value = auditFilters.group;
+
+  const actors = [...new Set(auditRows.map(auditActor))].sort();
+  if(auditFilters.actor && !actors.includes(auditFilters.actor)) actors.unshift(auditFilters.actor);
+  const actorSel = $("audit-filter-actor");
+  actorSel.innerHTML = `<option value="">ທຸກຄົນ</option>` +
+    actors.map(a => `<option value="${escapeHtml(a)}">${escapeHtml(a)}</option>`).join("");
+  actorSel.value = auditFilters.actor;
+}
+
+function filteredAuditRows(){
+  const q = auditFilters.q.trim().toLowerCase();
+  const from = auditFilters.from ? new Date(auditFilters.from + "T00:00:00") : null;
+  const to = auditFilters.to ? new Date(auditFilters.to + "T23:59:59.999") : null;
+  return auditRows.filter(r => {
+    if(auditFilters.group && AUDIT_ACTIONS[r.action]?.group !== auditFilters.group) return false;
+    if(auditFilters.actor && auditActor(r) !== auditFilters.actor) return false;
+    const t = auditTime(r);
+    if(from && t && t < from) return false;
+    if(to && t && t > to) return false;
+    if(q){
+      const hay = [r.summary, r.targetLabel, r.actorEmail, AUDIT_ACTIONS[r.action]?.label]
+        .filter(Boolean).join(" ").toLowerCase();
+      if(!hay.includes(q)) return false;
+    }
+    return true;
+  });
+}
+
+function formatAuditTime(r){
+  const t = auditTime(r);
+  if(!t) return "ກຳລັງບັນທຶກ...";
+  return t.toLocaleString("lo-LA", { dateStyle: "medium", timeStyle: "medium" });
+}
+
+function renderAuditLogs(){
+  const listEl = $("audit-list");
+  const rows = filteredAuditRows();
+  setStatus($("audit-status"),
+    `ສະແດງ ${rows.length} ຈາກ ${auditRows.length} ລາຍການລ່າສຸດ`);
+  if(!rows.length){
+    listEl.innerHTML = `<div class="admin-empty"><p>${auditRows.length ? "ບໍ່ພົບ Log ທີ່ກົງກັບຕົວກອງ" : "ຍັງບໍ່ມີ Log"}</p></div>`;
+    return;
+  }
+  listEl.innerHTML = `
+    <table class="audit-table">
+      <thead><tr><th>ເວລາ</th><th>ຜູ້ໃຊ້</th><th>ການກະທຳ</th><th>ລາຍລະອຽດ</th><th>ໜ້າ</th></tr></thead>
+      <tbody>${rows.map(r => {
+        const meta = AUDIT_ACTIONS[r.action] || { label: r.action, group: "other" };
+        return `<tr>
+          <td class="audit-time" data-label="ເວລາ">${escapeHtml(formatAuditTime(r))}</td>
+          <td class="audit-actor" data-label="ຜູ້ໃຊ້">${escapeHtml(auditActor(r))}</td>
+          <td data-label="ການກະທຳ"><span class="audit-tag audit-tag--${escapeHtml(meta.group)}">${escapeHtml(meta.label)}</span></td>
+          <td class="audit-summary" data-label="ລາຍລະອຽດ">${escapeHtml(r.summary || "")}</td>
+          <td class="audit-page" data-label="ໜ້າ">${r.page === "interview" ? "ຜູ້ສຳພາດ" : "Admin"}</td>
+        </tr>`;
+      }).join("")}</tbody>
+    </table>`;
+}
+
+/* ດາວໂຫຼດ CSV (ສະເພາະລາຍການທີ່ກົງກັບຕົວກອງ) — ມີ BOM ໃຫ້ Excel ອ່ານພາສາລາວໄດ້ */
+function exportAuditCsv(){
+  const rows = filteredAuditRows();
+  const esc = v => `"${String(v ?? "").replace(/"/g, '""')}"`;
+  const lines = [["ເວລາ", "ຜູ້ໃຊ້", "ການກະທຳ", "ລາຍລະອຽດ", "ໜ້າ"].map(esc).join(",")]
+    .concat(rows.map(r => [
+      auditTime(r)?.toISOString() || "",
+      auditActor(r),
+      AUDIT_ACTIONS[r.action]?.label || r.action,
+      r.summary || "",
+      r.page || ""
+    ].map(esc).join(",")));
+  const blob = new Blob(["﻿" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `ssmi-audit-log-${new Date().toISOString().slice(0, 10)}.csv`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+$("audit-filter-group").addEventListener("change", e => { auditFilters.group = e.target.value; renderAuditLogs(); });
+$("audit-filter-actor").addEventListener("change", e => { auditFilters.actor = e.target.value; renderAuditLogs(); });
+$("audit-filter-from").addEventListener("change",  e => { auditFilters.from  = e.target.value; renderAuditLogs(); });
+$("audit-filter-to").addEventListener("change",    e => { auditFilters.to    = e.target.value; renderAuditLogs(); });
+$("audit-filter-q").addEventListener("input",      e => { auditFilters.q     = e.target.value; renderAuditLogs(); });
+$("audit-clear-btn").addEventListener("click", () => {
+  Object.assign(auditFilters, { group: "", actor: "", from: "", to: "", q: "" });
+  ["audit-filter-from", "audit-filter-to", "audit-filter-q"].forEach(id => { $(id).value = ""; });
+  renderAuditFilterOptions();
+  renderAuditLogs();
+});
+$("audit-export-btn").addEventListener("click", exportAuditCsv);
+$("audit-more-btn").addEventListener("click", () => {
+  auditLimit += AUDIT_PAGE;
+  subscribeAuditLogs();
+});
 
 $("clear-filters-btn").addEventListener("click", () => {
   appFilters.branch = appFilters.dept = appFilters.status = appFilters.cond = appFilters.q = "";
@@ -1624,6 +1815,7 @@ $("test-email-btn").addEventListener("click", async () => {
     });
     const data = await res.json().catch(() => ({}));
     if(data.ok){
+      logAction("notify_test", `ສົ່ງອີເມວທົດສອບໄປ ${data.sentTo} ອີເມວ`, { targetType: "settings", targetId: "notifications" });
       setStatus($("notify-status"), `ສົ່ງແລ້ວ ${data.sentTo} ອີເມວ — ກະລຸນາກວດເບິ່ງກ່ອງຈົດໝາຍ (ລວມທັງ Spam)`, "ok");
     } else {
       setStatus($("notify-status"), "ສົ່ງບໍ່ສຳເລັດ: " + (data.error || res.status), "err");
@@ -1651,6 +1843,8 @@ $("notify-form").addEventListener("submit", async e => {
   }
   try {
     await setDoc(doc(db, SETTINGS_COLLECTION, "notifications"), { emails });
+    logAction("settings_notify", `ຕັ້ງອີເມວແຈ້ງເຕືອນ ${emails.length} ອີເມວ: ${emails.join(", ")}`,
+      { targetType: "settings", targetId: "notifications" });
     setStatus($("notify-status"), `ບັນທຶກຮຽບຮ້ອຍ (${emails.length} ອີເມວ) — ໃບສະໝັກໃໝ່ຈະແຈ້ງໄປຫາອີເມວຊຸດນີ້`, "ok");
   } catch (err){
     console.error(err);
@@ -1832,6 +2026,8 @@ $("save-form-fields-btn").addEventListener("click", async () => {
     await setDoc(doc(db, SETTINGS_COLLECTION, "applicationForm"),
       { fields: formFields, stepTitles }, { merge: true });
     const stepCount = new Set(formFields.map(f => Number(f.step) || 1)).size;
+    logAction("settings_form", `ແກ້ໄຂຟອມສະໝັກ (${formFields.length} ຊ່ອງ · ${stepCount} ຂັ້ນຕອນ)`,
+      { targetType: "settings", targetId: "applicationForm" });
     setStatus($("form-fields-status"),
       `ບັນທຶກຟອມຮຽບຮ້ອຍ (${formFields.length} ຊ່ອງ · ${stepCount} ຂັ້ນຕອນ) — ໜ້າເວັບສາທາລະນະໃຊ້ຟອມໃໝ່ທັນທີ`, "ok");
     renderFormFields();
@@ -1967,6 +2163,8 @@ $("save-criteria-btn").addEventListener("click", async () => {
   try {
     const scale = $("criteria-scale").value === "pass3" ? "pass3" : "rank5";
     await setDoc(doc(db, SETTINGS_COLLECTION, "interviewCriteria"), { criteria: interviewCriteria, scale }, { merge: true });
+    logAction("settings_criteria", `ແກ້ໄຂຫົວຂໍ້ຄະແນນ (${interviewCriteria.length} ຫົວຂໍ້ · ${scale === "pass3" ? "ບໍ່ຜ່ານ/ພິຈາລະນາ/ຜ່ານ" : "0–5"}): ${interviewCriteria.map(c => c.label_la).join(", ")}`,
+      { targetType: "settings", targetId: "interviewCriteria" });
     setStatus($("criteria-status"), `ບັນທຶກຮຽບຮ້ອຍ (${interviewCriteria.length} ຫົວຂໍ້)`, "ok");
     renderCriteria();
   } catch (err){
@@ -2015,6 +2213,8 @@ function renderStaff(){
       if(!confirm(`ລຶບການກຳນົດບົດບາດຂອງ "${st.name || st.uid}" ?\nຫຼັງລຶບແລ້ວ ບັນຊີນີ້ຈະເຂົ້າລະບົບບໍ່ໄດ້ອີກ (ທັງໜ້າ admin ແລະ ໜ້າຜູ້ສຳພາດ)`)) return;
       try {
         await deleteDoc(doc(db, STAFF_COLLECTION, uid));
+        logAction("staff_remove", `ລຶບບົດບາດຂອງ ${st.name || st.email || uid}`,
+          { targetType: "staff", targetId: uid, targetLabel: st.name || st.email || "" });
         setStatus($("staff-status"), "ລຶບຮຽບຮ້ອຍ", "ok");
         await loadStaff();
       } catch (err){
@@ -2059,6 +2259,8 @@ $("create-user-btn").addEventListener("click", async () => {
     const data = await res.json().catch(() => ({}));
 
     if(data.ok){
+      logAction("staff_create", `ສ້າງບັນຊີ ${email} (${name || "-"}) ເປັນ${role === "admin" ? "ຜູ້ດູແລລະບົບ" : "ຜູ້ສຳພາດ"}`,
+        { targetType: "staff", targetId: data.uid || "", targetLabel: email, details: { role } });
       setStatus(statusEl, `ສ້າງບັນຊີ ${email} ສຳເລັດ — ແຈ້ງລະຫັດຜ່ານໃຫ້ເຈົ້າຂອງບັນຊີໄດ້ເລີຍ`, "ok");
       $("new-user-email").value = "";
       $("new-user-password").value = "";
@@ -2144,7 +2346,13 @@ $("staff-form").addEventListener("submit", async e => {
   }
   try {
     /* merge ເພື່ອບໍ່ໃຫ້ອີເມວທີ່ເກັບໄວ້ຫາຍໄປ */
+    const before = staffList.find(x => x.uid === uid);
     await setDoc(doc(db, STAFF_COLLECTION, uid), { role, name }, { merge: true });
+    logAction("staff_role", before
+        ? `ແກ້ໄຂ ${name || before.email || uid}: ${ROLE_LABEL[before.role] || before.role || "-"} → ${ROLE_LABEL[role]}`
+        : `ກຳນົດ ${name || uid} ເປັນ${ROLE_LABEL[role]}`,
+      { targetType: "staff", targetId: uid, targetLabel: name || before?.email || "",
+        details: { from: before?.role || null, to: role } });
     setStatus($("staff-status"), `ບັນທຶກຮຽບຮ້ອຍ — ${ROLE_LABEL[role]}`, "ok");
     const wasEditing = !!editingStaffUid;
     cancelEditStaff();
@@ -2156,7 +2364,7 @@ $("staff-form").addEventListener("submit", async e => {
   }
 });
 
-$("denied-logout").addEventListener("click", () => signOut(auth));
+$("denied-logout").addEventListener("click", logoutWithLog);
 
 
 /* ==========================================================================
